@@ -27,6 +27,7 @@ import sys
 import time
 import wave
 from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -161,6 +162,68 @@ def save_history(history: dict[str, Any]) -> None:
     temporary.replace(HISTORY_PATH)
 
 
+class ProviderHTTPError(RuntimeError):
+    """HTTP failure that preserves response headers for provider-aware retry policy."""
+
+    def __init__(self, provider: str, response: requests.Response):
+        self.response = response
+        self.status_code = int(getattr(response, "status_code", 0) or 0)
+        body = str(getattr(response, "text", "") or "")
+        super().__init__(f"{provider} HTTP {self.status_code}: {body[:300]}")
+
+
+def _parse_retry_after_value(value: Any) -> float | None:
+    """Parse Retry-After seconds/date and provider reset durations without guessing."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        pass
+    duration = re.fullmatch(
+        r"(?P<amount>\\d+(?:\\.\\d+)?)\\s*(?P<unit>ms|milliseconds?|s|sec(?:onds?)?|m|min(?:utes?)?|h|hours?)?",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    if duration:
+        amount = float(duration.group("amount"))
+        unit = (duration.group("unit") or "s").lower()
+        multiplier = 0.001 if unit in {"ms", "millisecond", "milliseconds"} else (
+            60.0 if unit in {"m", "min", "minute", "minutes"} else (
+                3600.0 if unit in {"h", "hour", "hours"} else 1.0
+            )
+        )
+        return max(0.0, amount * multiplier)
+    try:
+        retry_at = parsedate_to_datetime(raw)
+        if retry_at.tzinfo is None:
+            return None
+        return max(0.0, (retry_at - datetime.now(retry_at.tzinfo)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _retry_after_seconds(response: Any = None, message: str = "") -> float | None:
+    """Read explicit provider reset headers first, then parse documented body hints."""
+    headers = getattr(response, "headers", {}) or {}
+    for key in ("Retry-After", "x-ratelimit-reset-tokens", "retry-after-ms"):
+        value = headers.get(key) or headers.get(key.lower())
+        parsed = _parse_retry_after_value(value)
+        if parsed is not None:
+            return parsed / 1000.0 if key.lower() == "retry-after-ms" else parsed
+    response_text = str(getattr(response, "text", "") or "")
+    combined = f"{message} {response_text}"
+    match = re.search(
+        r"(?:try again in|retry after)\\s*[:=]?\\s*(\\d+(?:\\.\\d+)?)\\s*(ms|milliseconds?|s|sec(?:onds?)?|m|min(?:utes?)?)?",
+        combined,
+        flags=re.IGNORECASE,
+    )
+    if match:
+        return _parse_retry_after_value(match.group(1) + (match.group(2) or "s"))
+    return None
+
+
 def _gemini_json_request(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
     """One Gemini text request. Kept separate so provider routing never hides errors."""
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_TEXT_MODEL}:generateContent"
@@ -200,15 +263,10 @@ def gemini_json(system: str, user_prompt: str, temperature: float = 0.8, timeout
             if any(marker in message for marker in ("http 400", "http 401", "http 403", "http 404")):
                 break
             if attempt < 2:
-                retry_after = 0
-                if isinstance(exc, requests.HTTPError) and getattr(exc, "response", None) is not None:
-                    try:
-                        retry_after = int(float(exc.response.headers.get("Retry-After", "0")))
-                    except (TypeError, ValueError):
-                        retry_after = 0
-                # Bounded backoff: respect provider Retry-After, otherwise wait 8s then 16s.
-                # A hard 90s cap prevents an upstream header from holding a GitHub runner forever.
-                time.sleep(max(min(retry_after, 90), 8 * (2 ** attempt)))
+                retry_after = _retry_after_seconds(getattr(exc, "response", None), str(exc)) or 0.0
+                # Bounded backoff: respect provider Retry-After (including fractional seconds
+                # and HTTP dates), otherwise wait 8s then 16s. Never exceed 90s per retry.
+                time.sleep(max(min(retry_after, 90.0), 8.0 * (2 ** attempt)))
     raise RuntimeError(f"Gemini text request failed after bounded retries: {last_error}")
 
 
@@ -264,7 +322,7 @@ def groq_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
         timeout=timeout,
     )
     if response.status_code >= 400:
-        raise RuntimeError(f"Groq HTTP {response.status_code}: {response.text[:300]}")
+        raise ProviderHTTPError("Groq", response)
     return _openai_json_completion(response.json(), "Groq", 12000)
 
 
@@ -300,7 +358,7 @@ def mistral_json(system: str, user_prompt: str, temperature: float = 0.8, timeou
         timeout=timeout,
     )
     if response.status_code >= 400:
-        raise RuntimeError(f"Mistral HTTP {response.status_code}: {response.text[:300]}")
+        raise ProviderHTTPError("Mistral", response)
     return _openai_json_completion(response.json(), "Mistral", 8000)
 
 def cloudflare_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
@@ -326,7 +384,7 @@ def cloudflare_json(system: str, user_prompt: str, temperature: float = 0.8, tim
         timeout=timeout,
     )
     if response.status_code >= 400:
-        raise RuntimeError(f"Cloudflare Workers AI HTTP {response.status_code}: {response.text[:300]}")
+        raise ProviderHTTPError("Cloudflare Workers AI", response)
     body = response.json()
     choices = body.get("choices") or []
     if not choices:
@@ -340,15 +398,20 @@ def cloudflare_json(system: str, user_prompt: str, temperature: float = 0.8, tim
 def _provider_failure_cooldown(name: str, exc: Exception) -> None:
     message = str(exc).lower()
     response = getattr(exc, "response", None)
-    status_code = getattr(response, "status_code", None)
+    status_code = getattr(response, "status_code", getattr(exc, "status_code", None))
+    retry_after = _retry_after_seconds(response, message)
     if status_code in {400, 401, 403, 404} or any(
         token in message for token in ("http 400", "http 401", "http 403", "http 404", "invalid api key", "unauthorized", "model_not_found", "unknown model")
     ):
         _PROVIDER_DISABLED_THIS_RUN.add(name)
         log(f"Provider circuit opened for {name} for the remainder of this run (configuration/model error).")
     elif status_code == 429 or any(token in message for token in ("http 429", "quota", "rate limit", "resource_exhausted")):
-        _PROVIDER_COOLDOWN_UNTIL[name] = time.monotonic() + 900
-        log(f"Provider circuit opened for {name} for 15 minutes (quota/rate-limit response).")
+        # TPM throttles commonly expose a short reset; respect it plus a small safety margin.
+        # If the provider gives no reset hint, use a conservative one-minute cooldown, not
+        # an arbitrary 15-minute lock that discards the rest of the workflow run.
+        delay = min(max((retry_after + 0.5) if retry_after is not None else 60.0, 1.0), 900.0)
+        _PROVIDER_COOLDOWN_UNTIL[name] = time.monotonic() + delay
+        log(f"Provider circuit opened for {name} for {delay:.1f}s (429/quota; provider reset hint honoured when supplied).")
     elif any(token in message for token in (
         "jsondecodeerror", "unterminated string", "expecting ',' delimiter",
         "output reached its", "invalid json", "empty or unsupported message content",
@@ -358,8 +421,17 @@ def _provider_failure_cooldown(name: str, exc: Exception) -> None:
     elif status_code in {408, 500, 502, 503, 504} or any(token in message for token in (
         "http 408", "http 500", "http 502", "http 503", "http 504", "timeout", "connection", "temporarily unavailable"
     )):
-        _PROVIDER_COOLDOWN_UNTIL[name] = time.monotonic() + 120
-        log(f"Provider circuit opened for {name} for 2 minutes (transient failure).")
+        delay = min(max(retry_after if retry_after is not None else 120.0, 1.0), 300.0)
+        _PROVIDER_COOLDOWN_UNTIL[name] = time.monotonic() + delay
+        log(f"Provider circuit opened for {name} for {delay:.1f}s (transient failure).")
+
+
+def _shortest_provider_cooldown_wait() -> float | None:
+    """Return the shortest active cooldown among providers actually attempted this run."""
+    now = time.monotonic()
+    remaining = [until - now for until in _PROVIDER_COOLDOWN_UNTIL.values() if until > now]
+    return min(remaining) if remaining else None
+
 
 def _provider_available(name: str) -> bool:
     if name in _PROVIDER_DISABLED_THIS_RUN:
@@ -386,23 +458,45 @@ def _text_provider_order(prefer_independent: bool = False) -> list[tuple[str, An
 
 
 def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
-    """Use a bounded provider cascade. It never has a paid provider or paid fallback."""
+    """Use a bounded provider cascade; honour one short TPM reset, never paid fallback."""
     global _LAST_TEXT_PROVIDER_USED
-    order = _text_provider_order(prefer_independent=False)
-    if not order:
-        raise RuntimeError("No configured free text providers are currently available (missing credentials, disabled provider, or active cooldown).")
-    failures = []
-    for index, (name, provider) in enumerate(order):
-        try:
-            result = provider(system, user_prompt, temperature=temperature, timeout=timeout)
-            if index:
-                log(f"Text generation recovered through {name} after an earlier provider failed.")
-            _LAST_TEXT_PROVIDER_USED = name
-            return result
-        except Exception as exc:
-            failures.append(f"{name}: {str(exc)[:350]}")
-            _provider_failure_cooldown(name, exc)
-            log(f"Text provider {name} failed: {str(exc)[:240]}")
+    failures: list[str] = []
+    for route_attempt in range(2):
+        order = _text_provider_order(prefer_independent=False)
+        if not order:
+            wait = _shortest_provider_cooldown_wait()
+            if route_attempt == 0 and wait is not None and 0 < wait <= 30:
+                delay = wait + 0.25
+                log(f"All enabled free text providers are cooling down; waiting {delay:.1f}s for the shortest provider reset once.")
+                time.sleep(delay)
+                continue
+            raise RuntimeError(
+                "No configured free text providers are currently available "
+                "(missing credentials, disabled provider, or active cooldown). "
+                + (" | ".join(failures) if failures else "")
+            )
+        for index, (name, provider) in enumerate(order):
+            try:
+                result = provider(system, user_prompt, temperature=temperature, timeout=timeout)
+                if index:
+                    log(f"Text generation recovered through {name} after an earlier provider failed.")
+                _LAST_TEXT_PROVIDER_USED = name
+                return result
+            except Exception as exc:
+                failures.append(f"{name}: {str(exc)[:350]}")
+                _provider_failure_cooldown(name, exc)
+                log(f"Text provider {name} failed: {str(exc)[:240]}")
+        # A second pass is permitted only when every configured provider is cooling down
+        # and the earliest explicit reset is short. Invalid JSON/quality errors stay available
+        # and therefore do not trigger a blind duplicate request.
+        if route_attempt == 0 and not _text_provider_order(prefer_independent=False):
+            wait = _shortest_provider_cooldown_wait()
+            if wait is not None and 0 < wait <= 30:
+                delay = wait + 0.25
+                log(f"All enabled free text providers are cooling down; waiting {delay:.1f}s before one bounded recovery pass.")
+                time.sleep(delay)
+                continue
+        break
     raise RuntimeError("All configured free text providers failed; no paid fallback was attempted. " + " | ".join(failures))
 
 
@@ -755,6 +849,44 @@ def _share_recipient_is_generic(value: str) -> bool:
     return bool(set(normalized.split()) & generic_tokens)
 
 
+def _extractive_screen_text(beat: dict[str, Any], beat_index: int, concept: dict[str, Any]) -> str:
+    """Build short on-screen copy only from already-authored spoken words; never invent plot."""
+    spoken = ""
+    segments = beat.get("speech_segments")
+    if isinstance(segments, list):
+        spoken = " ".join(
+            str(item.get("text") or "").strip()
+            for item in segments
+            if isinstance(item, dict) and str(item.get("text") or "").strip()
+        )
+    if not spoken:
+        spoken = str(beat.get("voiceover") or "").strip()
+    if beat_index == 0 and str(concept.get("hook") or "").strip():
+        spoken = str(concept["hook"]).strip()
+    spoken = " ".join(spoken.split())
+    if not spoken:
+        raise ValueError(
+            f"Beat {beat_index + 1} is silent and has no screen_text; refusing to invent a Hindi caption. "
+            "Rewrite this beat with explicit sound-off copy."
+        )
+    # Prefer a complete first sentence/clause. If it is too long for mobile, trim only
+    # the display excerpt at a word boundary; the source narration and measured WAV stay intact.
+    first_clause = re.split(r"(?<=[।!?])\\s+", spoken, maxsplit=1)[0].strip()
+    candidate = first_clause or spoken
+    if len(candidate) <= 70:
+        return candidate
+    words = candidate.split()
+    kept: list[str] = []
+    for word in words:
+        proposed = " ".join([*kept, word])
+        if len(proposed) > 69:
+            break
+        kept.append(word)
+    if not kept:
+        raise ValueError(f"Beat {beat_index + 1} spoken text cannot be represented safely in a 70-character mobile caption.")
+    return " ".join(kept).rstrip(" ,;:।!?") + "…"
+
+
 def repair_concept_structure(concept: dict[str, Any]) -> dict[str, Any]:
     """Repair mechanical draft defects locally and use AI only for incomplete visual shots.
 
@@ -767,6 +899,16 @@ def repair_concept_structure(concept: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(beats, list):
         return concept  # The main validator emits the canonical schema error.
 
+    # Repair a missing/oversized mobile caption from the beat's own spoken words.
+    # This is extractive only: it never changes dialogue, timing, plot, or the audio source.
+    for i, beat in enumerate(beats):
+        if not isinstance(beat, dict):
+            continue
+        screen_text = str(beat.get("screen_text") or "").strip()
+        if not screen_text or len(screen_text) > 70:
+            beat["screen_text"] = _extractive_screen_text(beat, i, concept)
+            log(f"Structural repair: Beat {i + 1} screen_text rebuilt from its own narration.")
+    
     allowed_overlay_types = {"message", "note", "step", "contrast", "keyword"}
     overlay_aliases = {
         "label": "keyword", "tag": "keyword", "text": "keyword",

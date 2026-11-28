@@ -460,6 +460,51 @@ class FactoryLogicTests(unittest.TestCase):
         generate.assert_called_once()
         request.assert_not_called()
 
+    def test_provider_retry_after_parser_handles_fractional_seconds_and_reset_duration(self):
+        self.assertAlmostEqual(producer._parse_retry_after_value("13.335"), 13.335)
+        self.assertAlmostEqual(producer._parse_retry_after_value("13.335s"), 13.335)
+        self.assertAlmostEqual(producer._parse_retry_after_value("250ms"), 0.25)
+        response = Mock()
+        response.headers = {"x-ratelimit-reset-tokens": "14.1s"}
+        self.assertAlmostEqual(producer._retry_after_seconds(response), 14.1)
+
+    def test_groq_429_preserves_response_and_uses_provider_retry_hint(self):
+        response = Mock()
+        response.status_code = 429
+        response.text = '{"error":"Rate limit. Please try again in 13.335s."}'
+        response.headers = {}
+        with patch.object(producer, "GROQ_API_KEY", "test-key"), patch.object(
+            producer.requests, "post", return_value=response
+        ):
+            with self.assertRaises(producer.ProviderHTTPError) as raised:
+                producer.groq_json("system", "prompt")
+        self.assertIs(raised.exception.response, response)
+        clock = [100.0]
+        with patch.object(producer.time, "monotonic", side_effect=lambda: clock[0]):
+            producer._provider_failure_cooldown("groq", raised.exception)
+        self.assertAlmostEqual(producer._PROVIDER_COOLDOWN_UNTIL["groq"], 113.835)
+
+    def test_text_router_waits_once_for_short_tpm_reset_then_retries_free_provider(self):
+        clock = [0.0]
+        def advance(seconds):
+            clock[0] += seconds
+        with patch.dict(os.environ, {"BSK_TEXT_PROVIDER": "groq", "BSK_MISTRAL_FREE_ONLY": ""}), \\
+             patch.object(producer, "GEMINI_API_KEY", ""), \\
+             patch.object(producer, "GROQ_API_KEY", "groq-key"), \\
+             patch.object(producer, "MISTRAL_API_KEY", ""), \\
+             patch.object(producer, "CF_WORKERS_AI_ENABLED", False), \\
+             patch.object(producer.time, "monotonic", side_effect=lambda: clock[0]), \\
+             patch.object(producer.time, "sleep", side_effect=advance) as sleep, \\
+             patch.object(producer, "groq_json", side_effect=[
+                 RuntimeError("Groq HTTP 429: Please try again in 13.335s."), {"ok": True}
+             ]) as groq:
+            result = producer.text_json("system", "prompt")
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(groq.call_count, 2)
+        self.assertEqual(sleep.call_count, 1)
+        self.assertGreaterEqual(sleep.call_args.args[0], 14.0)
+        self.assertLess(sleep.call_args.args[0], 15.0)
+
     def test_text_router_falls_back_from_gemini_to_groq(self):
         with patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "gemini_json", side_effect=RuntimeError("429 quota")), patch.object(producer, "groq_json", return_value={"writer": "groq"}) as groq:
             result = producer.text_json("system", "prompt")
@@ -499,6 +544,41 @@ class FactoryLogicTests(unittest.TestCase):
             repaired = producer.repair_concept_structure(concept)
         self.assertEqual(repaired["beats"][0]["overlay_type"], "keyword")
         mocked.assert_not_called()
+
+    def test_structural_repair_derives_missing_screen_text_from_beat_narration(self):
+        concept = self.sample_concept()
+        source_line = concept["beats"][3]["voiceover"]
+        concept["beats"][3].pop("screen_text")
+        with patch.object(producer, "text_json") as mocked:
+            repaired = producer.repair_concept_structure(concept)
+        self.assertEqual(repaired["beats"][3]["screen_text"], source_line)
+        self.assertLessEqual(len(repaired["beats"][3]["screen_text"]), 70)
+        producer.validate_concept_shape(repaired)
+        mocked.assert_not_called()
+
+    def test_structural_repair_derives_screen_text_from_structured_speech_segments(self):
+        concept = self.sample_concept()
+        concept["beats"][2]["speech_segments"] = [
+            {"segment_id": "b3_l1", "speaker_id": "protagonist", "text": "उसका जरूरी काम फिर अधूरा रह गया।"}
+        ]
+        concept["beats"][2]["screen_text"] = ""
+        repaired = producer.repair_concept_structure(concept)
+        self.assertEqual(repaired["beats"][2]["screen_text"], "उसका जरूरी काम फिर अधूरा रह गया।")
+
+    def test_structural_repair_rejects_silent_beat_without_sound_off_copy(self):
+        concept = self.sample_concept()
+        concept["beats"][3]["voiceover"] = ""
+        concept["beats"][3]["speech_segments"] = []
+        concept["beats"][3].pop("screen_text")
+        with self.assertRaisesRegex(ValueError, "silent and has no screen_text"):
+            producer.repair_concept_structure(concept)
+
+    def test_structural_repair_truncates_long_screen_text_at_word_boundary(self):
+        concept = self.sample_concept()
+        concept["beats"][3]["screen_text"] = "क" * 71
+        repaired = producer.repair_concept_structure(concept)
+        self.assertLessEqual(len(repaired["beats"][3]["screen_text"]), 70)
+        self.assertTrue(repaired["beats"][3]["screen_text"].endswith("…"))
 
     def test_structural_repair_shortens_only_invalid_narration_lines(self):
         concept = self.sample_concept()
