@@ -182,7 +182,7 @@ def _parse_retry_after_value(value: Any) -> float | None:
     except (TypeError, ValueError):
         pass
     duration = re.fullmatch(
-        r"(?P<amount>\d+(?:\\.\d+)?)\s*(?P<unit>ms|milliseconds?|s|sec(?:onds?)?|m|min(?:utes?)?|h|hours?)?",
+        r"(?P<amount>\d+(?:[.]\d+)?)\s*(?P<unit>ms|milliseconds?|s|sec(?:onds?)?|m|min(?:utes?)?|h|hours?)?",
         raw,
         flags=re.IGNORECASE,
     )
@@ -215,7 +215,7 @@ def _retry_after_seconds(response: Any = None, message: str = "") -> float | Non
     response_text = str(getattr(response, "text", "") or "")
     combined = f"{message} {response_text}"
     match = re.search(
-        r"(?:try again in|retry after)\s*[:=]?\s*(\d+(?:\\.\d+)?)\s*(ms|milliseconds?|s|sec(?:onds?)?|m|min(?:utes?)?)?",
+        r"(?:try again in|retry after)\s*[:=]?\s*(\d+(?:[.]\d+)?)\s*(ms|milliseconds?|s|sec(?:onds?)?|m|min(?:utes?)?)?",
         combined,
         flags=re.IGNORECASE,
     )
