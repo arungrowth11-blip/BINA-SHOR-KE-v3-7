@@ -488,13 +488,13 @@ class FactoryLogicTests(unittest.TestCase):
         clock = [0.0]
         def advance(seconds):
             clock[0] += seconds
-        with patch.dict(os.environ, {"BSK_TEXT_PROVIDER": "groq", "BSK_MISTRAL_FREE_ONLY": ""}), \\
-             patch.object(producer, "GEMINI_API_KEY", ""), \\
-             patch.object(producer, "GROQ_API_KEY", "groq-key"), \\
-             patch.object(producer, "MISTRAL_API_KEY", ""), \\
-             patch.object(producer, "CF_WORKERS_AI_ENABLED", False), \\
-             patch.object(producer.time, "monotonic", side_effect=lambda: clock[0]), \\
-             patch.object(producer.time, "sleep", side_effect=advance) as sleep, \\
+        with patch.dict(os.environ, {"BSK_TEXT_PROVIDER": "groq", "BSK_MISTRAL_FREE_ONLY": ""}), \
+             patch.object(producer, "GEMINI_API_KEY", ""), \
+             patch.object(producer, "GROQ_API_KEY", "groq-key"), \
+             patch.object(producer, "MISTRAL_API_KEY", ""), \
+             patch.object(producer, "CF_WORKERS_AI_ENABLED", False), \
+             patch.object(producer.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(producer.time, "sleep", side_effect=advance) as sleep, \
              patch.object(producer, "groq_json", side_effect=[
                  RuntimeError("Groq HTTP 429: Please try again in 13.335s."), {"ok": True}
              ]) as groq:
