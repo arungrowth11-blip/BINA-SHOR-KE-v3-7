@@ -501,26 +501,44 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
 
 
 def independent_review_json(system: str, user_prompt: str, temperature: float = 0.2, timeout: int = 120) -> dict[str, Any]:
-    """Prefer a different model family for the critic, then fail over within configured free providers."""
-    order = _text_provider_order(prefer_independent=True)
-    # A real second opinion should come from a different provider than the author where possible.
-    # If only one free provider is configured, it remains the last-resort reviewer.
-    if _LAST_TEXT_PROVIDER_USED and len(order) > 1:
-        author = [item for item in order if item[0] == _LAST_TEXT_PROVIDER_USED]
-        order = [item for item in order if item[0] != _LAST_TEXT_PROVIDER_USED] + author
-    if not order:
-        raise RuntimeError("No text AI provider is configured for editorial review.")
-    failures = []
-    for index, (name, provider) in enumerate(order):
-        try:
-            result = provider(system, user_prompt, temperature=temperature, timeout=timeout)
-            if index:
-                log(f"Editorial critic used {name} after preferred independent provider failed.")
-            return result
-        except Exception as exc:
-            failures.append(f"{name}: {str(exc)[:300]}")
-            _provider_failure_cooldown(name, exc)
-            log(f"Editorial critic provider {name} failed: {str(exc)[:220]}")
+    """Prefer an independent free model; honour one short provider reset, never paid fallback."""
+    failures: list[str] = []
+    for route_attempt in range(2):
+        order = _text_provider_order(prefer_independent=True)
+        # A real second opinion should come from a different provider than the author where possible.
+        # If only one free provider is configured, it remains the last-resort reviewer.
+        if _LAST_TEXT_PROVIDER_USED and len(order) > 1:
+            author = [item for item in order if item[0] == _LAST_TEXT_PROVIDER_USED]
+            order = [item for item in order if item[0] != _LAST_TEXT_PROVIDER_USED] + author
+        if not order:
+            wait = _shortest_provider_cooldown_wait()
+            if route_attempt == 0 and wait is not None and 0 < wait <= 30:
+                delay = wait + 0.25
+                log(f"Editorial critic providers are cooling down; waiting {delay:.1f}s for the shortest reset once.")
+                time.sleep(delay)
+                continue
+            raise RuntimeError(
+                "No configured free provider is currently available for editorial review. "
+                + (" | ".join(failures) if failures else "")
+            )
+        for index, (name, provider) in enumerate(order):
+            try:
+                result = provider(system, user_prompt, temperature=temperature, timeout=timeout)
+                if index:
+                    log(f"Editorial critic used {name} after preferred independent provider failed.")
+                return result
+            except Exception as exc:
+                failures.append(f"{name}: {str(exc)[:300]}")
+                _provider_failure_cooldown(name, exc)
+                log(f"Editorial critic provider {name} failed: {str(exc)[:220]}")
+        if route_attempt == 0 and not _text_provider_order(prefer_independent=True):
+            wait = _shortest_provider_cooldown_wait()
+            if wait is not None and 0 < wait <= 30:
+                delay = wait + 0.25
+                log(f"Editorial critic providers are cooling down; waiting {delay:.1f}s before one bounded recovery pass.")
+                time.sleep(delay)
+                continue
+        break
     raise RuntimeError("No configured free provider could complete the editorial review. " + " | ".join(failures))
 
 

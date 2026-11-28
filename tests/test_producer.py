@@ -518,6 +518,27 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertEqual(result["writer"], "mistral")
         mistral.assert_called_once()
 
+    def test_independent_review_waits_once_for_short_tpm_reset(self):
+        clock = [0.0]
+        def advance(seconds):
+            clock[0] += seconds
+        with patch.dict(os.environ, {"BSK_MISTRAL_FREE_ONLY": ""}), \
+             patch.object(producer, "GEMINI_API_KEY", ""), \
+             patch.object(producer, "GROQ_API_KEY", "groq-key"), \
+             patch.object(producer, "MISTRAL_API_KEY", ""), \
+             patch.object(producer, "CF_WORKERS_AI_ENABLED", False), \
+             patch.object(producer.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(producer.time, "sleep", side_effect=advance) as sleep, \
+             patch.object(producer, "groq_json", side_effect=[
+                 RuntimeError("Groq HTTP 429: Please try again in 9.25s."), {"review": "ok"}
+             ]) as groq:
+            result = producer.independent_review_json("system", "review")
+        self.assertEqual(result, {"review": "ok"})
+        self.assertEqual(groq.call_count, 2)
+        self.assertEqual(sleep.call_count, 1)
+        self.assertGreaterEqual(sleep.call_args.args[0], 9.75)
+        self.assertLess(sleep.call_args.args[0], 11.0)
+
     def test_independent_review_prefers_groq_before_gemini(self):
         with patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "groq_json", return_value={"critic": "groq"}) as groq, patch.object(producer, "gemini_json") as gemini:
             result = producer.independent_review_json("system", "prompt")
