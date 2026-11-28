@@ -575,6 +575,7 @@ class FactoryLogicTests(unittest.TestCase):
 
     def test_structural_repair_truncates_long_screen_text_at_word_boundary(self):
         concept = self.sample_concept()
+        concept["beats"][3]["voiceover"] = "उसने अपनी पुरानी डायरी खोली और कई महीनों से अधूरी पड़ी बात को आखिरकार अपने दोस्त से कहने का फैसला किया।"
         concept["beats"][3]["screen_text"] = "यह एक बहुत लंबी स्क्रीन लाइन है जिसे मोबाइल पर पढ़ना कठिन होगा और इसे सीमित करना जरूरी है।"
         repaired = producer.repair_concept_structure(concept)
         self.assertLessEqual(len(repaired["beats"][3]["screen_text"]), 70)
