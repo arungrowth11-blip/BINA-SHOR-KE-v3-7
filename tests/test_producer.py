@@ -174,7 +174,7 @@ class FactoryLogicTests(unittest.TestCase):
         ):
             result = producer.text_json("system", "prompt")
         self.assertEqual(result, {"writer": "groq"})
-        groq.assert_called_once() if False else self.assertEqual(groq.call_count, 2)
+        self.assertEqual(groq.call_count, 2)
         cooldown.assert_called_once()
         self.assertAlmostEqual(sleep.call_args.args[0], 5.7725)
 
