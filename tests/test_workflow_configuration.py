@@ -127,7 +127,10 @@ class WorkflowConfigTests(unittest.TestCase):
     def test_laddu_launch_archives_only_a_verified_terminal_failed_job(self):
         body = (ROOT / ".github" / "workflows" / "launch-laddu-reel.yml").read_text(encoding="utf-8")
         self.assertIn("branches: [main, repair/wan22-hf-revision-lock-20261130]", body)
-        self.assertIn('allowed_pending_statuses = {"gpu_failed", "finalize_failed", "qa_rejected"}', body)
+        self.assertIn('allowed_pending_statuses = {"gpu_failed", "finalize_failed", "qa_rejected", "archived_abandoned"}', body)
+        self.assertIn('if prior_status == "archived_abandoned":', body)
+        self.assertIn('Previously archived Kaggle status no longer matches its terminal record', body)
+        self.assertNotIn('MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}', body)
         self.assertIn('status in {"RUNNING", "QUEUED", "COMPILING", "CREATED", "UNKNOWN"}', body)
         self.assertIn('status not in {"COMPLETE", "ERROR", "CANCELLED"}', body)
         self.assertIn("refusing to overwrite", body)
