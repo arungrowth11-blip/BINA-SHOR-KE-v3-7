@@ -402,8 +402,10 @@ def openrouter_json(system: str, user_prompt: str, temperature: float = 0.8, tim
     """Last-resort OpenRouter free-model router; explicit model ID prevents paid routing."""
     if not OPENROUTER_API_KEY:
         raise RuntimeError("OpenRouter is not configured (OPENROUTER_API_KEY is absent).")
+    if OPENROUTER_TEXT_MODEL != "openrouter/free":
+        raise RuntimeError("OpenRouter paid routes are disabled; only openrouter/free is permitted.")
     payload = {
-        "model": OPENROUTER_TEXT_MODEL,
+        "model": "openrouter/free",
         "messages": [
             {"role": "system", "content": system + "\nReturn valid JSON only; do not wrap it in Markdown."},
             {"role": "user", "content": user_prompt},
@@ -482,12 +484,14 @@ def _text_provider_order(prefer_independent: bool = False) -> list[tuple[str, An
         if primary not in providers:
             primary = "gemini"
         names = [primary] + [name for name in ("gemini", "groq", "mistral", "cloudflare", "openrouter") if name != primary]
+    if OPENROUTER_API_KEY and OPENROUTER_VISION_MODEL != "openrouter/free":
+        raise RuntimeError("OpenRouter paid vision routes are disabled; only openrouter/free is permitted.")
     enabled = {
         "gemini": bool(GEMINI_API_KEY),
         "groq": bool(GROQ_API_KEY),
         "mistral": bool(MISTRAL_API_KEY and _mistral_free_only_enabled()),
         "cloudflare": bool(CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN),
-        "openrouter": bool(OPENROUTER_API_KEY),
+        "openrouter": bool(OPENROUTER_API_KEY and OPENROUTER_VISION_MODEL == "openrouter/free"),
     }
     return [(name, providers[name]) for name in names if enabled[name] and _provider_available(name)]
 
