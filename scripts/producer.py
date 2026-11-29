@@ -315,7 +315,7 @@ def _provider_retry_after_seconds(exc: Exception) -> float | None:
 
     message = str(exc)
     match = re.search(
-        r"(?:try again in|retry after)\\s*[:=]?\\s*(\\d+(?:\\.\\d+)?)\\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)\\b",
+        r"(?:try again in|retry after)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)\b",
         message,
         flags=re.IGNORECASE,
     )
