@@ -47,6 +47,9 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_TEXT_MODEL = os.getenv("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
 MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY", "").strip()
 MISTRAL_TEXT_MODEL = os.getenv("MISTRAL_TEXT_MODEL", "ministral-8b-latest").strip()
+# Mistral is excluded from production routing unless the owner explicitly attests
+# that the account is on the Free plan with paid billing disabled.
+MISTRAL_FREE_ONLY = os.getenv("BSK_MISTRAL_FREE_ONLY", "").strip().upper() in {"1", "TRUE", "YES"}
 CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "").strip()
 CF_API_TOKEN = os.getenv("CF_API_TOKEN", "").strip()
 CF_WORKERS_AI_ENABLED = os.getenv("CF_WORKERS_AI_FREE_ONLY", "").strip().upper() == "YES"
@@ -206,7 +209,8 @@ def groq_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
             {"role": "user", "content": user_prompt},
         ],
         "temperature": temperature,
-        "max_completion_tokens": 2600,
+        "max_completion_tokens": 4096,
+        "response_format": {"type": "json_object"},
         "stream": False,
     }
     response = requests.post(
@@ -221,7 +225,10 @@ def groq_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
     choices = body.get("choices") or []
     if not choices:
         raise RuntimeError(f"Groq returned no choices: {str(body)[:300]}")
-    content = (choices[0].get("message") or {}).get("content", "")
+    choice = choices[0]
+    if choice.get("finish_reason") == "length":
+        raise RuntimeError("Groq JSON response was truncated at the completion-token limit.")
+    content = (choice.get("message") or {}).get("content", "")
     if not isinstance(content, str) or not content.strip():
         raise RuntimeError("Groq returned an empty message.")
     return extract_json(content)
@@ -229,7 +236,9 @@ def groq_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
 
 
 def mistral_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
-    """Mistral Studio Free-mode Chat Completions route; never enables pay-as-you-go."""
+    """Mistral route guarded by explicit owner confirmation of Free-only billing."""
+    if not MISTRAL_FREE_ONLY:
+        raise RuntimeError("Mistral is disabled unless BSK_MISTRAL_FREE_ONLY explicitly confirms Free-only billing.")
     if not MISTRAL_API_KEY:
         raise RuntimeError("Mistral is not configured (MISTRAL_API_KEY is absent).")
     payload = {
@@ -295,7 +304,7 @@ def cloudflare_json(system: str, user_prompt: str, temperature: float = 0.8, tim
 
 def _provider_failure_cooldown(name: str, exc: Exception) -> None:
     message = str(exc).lower()
-    permanent = any(token in message for token in ("http 400", "http 401", "http 403", "http 404", "invalid api key", "unauthorized", "model_not_found", "unknown model"))
+    permanent = any(token in message for token in ("http 400", "http 401", "http 402", "http 403", "http 404", "invalid api key", "unauthorized", "model_not_found", "unknown model"))
     if permanent:
         _PROVIDER_DISABLED_THIS_RUN.add(name)
         log(f"Provider circuit opened for {name} for the remainder of this run (configuration/model error).")
@@ -325,7 +334,7 @@ def _text_provider_order(prefer_independent: bool = False) -> list[tuple[str, An
     enabled = {
         "gemini": bool(GEMINI_API_KEY),
         "groq": bool(GROQ_API_KEY),
-        "mistral": bool(MISTRAL_API_KEY),
+        "mistral": bool(MISTRAL_API_KEY and MISTRAL_FREE_ONLY),
         "cloudflare": bool(CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN),
     }
     return [(name, providers[name]) for name in names if enabled[name] and _provider_available(name)]
