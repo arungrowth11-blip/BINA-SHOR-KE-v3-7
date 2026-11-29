@@ -405,7 +405,7 @@ def openrouter_json(system: str, user_prompt: str, temperature: float = 0.8, tim
     payload = {
         "model": OPENROUTER_TEXT_MODEL,
         "messages": [
-            {"role": "system", "content": system + "\\nReturn valid JSON only; do not wrap it in Markdown."},
+            {"role": "system", "content": system + "\nReturn valid JSON only; do not wrap it in Markdown."},
             {"role": "user", "content": user_prompt},
         ],
         "temperature": temperature,
