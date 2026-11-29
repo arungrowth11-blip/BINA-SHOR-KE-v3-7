@@ -2,7 +2,7 @@
   "job_id": "20261130_004225",
   "created_at_ist": "2026-11-30T00:44:01+05:30",
   "requested_at_ist": "2026-11-30T00:42:22+05:30",
-  "status": "gpu_failed",
+  "status": "archived_abandoned",
   "kaggle_kernel_id": "arunkumar12051990/bina-shor-ke-private-cinematic-scene-worker",
   "manifest": {
     "job_id": "20261130_004225",
@@ -242,5 +242,9 @@
   },
   "dispatched_at_ist": "2026-11-30T00:44:03+05:30",
   "dispatch_output": "Kernel version 7 successfully pushed.  Please check progress at https://www.kaggle.com/code/arunkumar12051990/bina-shor-ke-private-cinematic-scene-worker\n\n",
-  "gpu_error": "{\n  \"status\": \"failed\",\n  \"error_type\": \"RevisionNotFoundError\",\n  \"error\": \"404 Client Error. (Request ID: Root=1-6b0c8c64-503d4f3064cee80e01b84721;782e883a-dca8-4d14-8f55-f16e14eedb16)\\n\\nRevision Not Found for url: https://huggingface.co/Comfy-Org/Wan-2.1/resolve/text_encoders/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors.\\nInvalid rev id: text_encoders\",\n  \"stage\": \"kaggle_gpu_render\",\n  \"manifest_id\": \"20261130_004225\"\n}"
+  "gpu_error": "{\n  \"status\": \"failed\",\n  \"error_type\": \"RevisionNotFoundError\",\n  \"error\": \"404 Client Error. (Request ID: Root=1-6b0c8c64-503d4f3064cee80e01b84721;782e883a-dca8-4d14-8f55-f16e14eedb16)\\n\\nRevision Not Found for url: https://huggingface.co/Comfy-Org/Wan-2.1/resolve/text_encoders/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors.\\nInvalid rev id: text_encoders\",\n  \"stage\": \"kaggle_gpu_render\",\n  \"manifest_id\": \"20261130_004225\"\n}",
+  "archived_at_ist": "2026-11-30T02:23:00+05:30",
+  "archived_reason": "Owner-authorized fresh one-Reel attempt after prior terminal gpu_failed; the failed GPU imagery and assets are not reused.",
+  "archived_job_status": "gpu_failed",
+  "remote_terminal_status_at_archive": "ERROR"
 }
