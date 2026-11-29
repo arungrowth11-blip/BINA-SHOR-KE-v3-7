@@ -13,8 +13,8 @@
   "comfyui_gguf_commit": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
   "model_revisions": {
     "unet": "e1701a0fc7a708f6459531776ee6e08111417d49",
-    "clip": "text_encoders",
-    "vae": "vae"
+    "clip": "c4f60d30c55a624e35427060fdd217579a6c1d77",
+    "vae": "c4f60d30c55a624e35427060fdd217579a6c1d77"
   },
   "runtime_packages": {
     "torch": "2.11.0+cu128",
@@ -35,5 +35,6 @@
   },
   "locked_at_ist": "2026-10-31T18:26:25+05:30",
   "source_job_id": "20261031_115742",
-  "note": "First complete GPU generation; future jobs reuse these exact source/model revisions until deliberate requalification."
+  "note": "Historical one-Reel benchmark retained. Corrected clip/VAE pins to the immutable Wan 2.2 snapshot used by the matching worker path; the repaired worker still requires a fresh GPU requalification.",
+  "revision_pin_repaired_at_ist": "2026-11-30T02:13:06+05:30"
 }
