@@ -161,6 +161,39 @@ class FactoryLogicTests(unittest.TestCase):
         groq.assert_called_once()
         sleep.assert_not_called()
 
+    def test_text_router_retries_after_short_groq_rate_limit_hint(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 5.2725s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "groq_json", side_effect=[error, {"writer": "groq"}]) as groq,
+            patch.object(producer, "_provider_failure_cooldown") as cooldown,
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.text_json("system", "prompt")
+        self.assertEqual(result, {"writer": "groq"})
+        groq.assert_called_once() if False else self.assertEqual(groq.call_count, 2)
+        cooldown.assert_called_once()
+        self.assertAlmostEqual(sleep.call_args.args[0], 5.7725)
+
+    def test_text_router_does_not_wait_for_long_quota_reset(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 120s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "groq_json", side_effect=error) as groq,
+            patch.object(producer, "_provider_failure_cooldown"),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "All configured free text providers failed"):
+                producer.text_json("system", "prompt")
+        groq.assert_called_once()
+        sleep.assert_not_called()
+
     def test_second_draft_prompt_includes_previous_structural_feedback(self):
         concept = self.sample_concept()
         feedback = "Beat 1 narration has 18 words; use 7-12 words."
@@ -222,6 +255,16 @@ class FactoryLogicTests(unittest.TestCase):
     def test_concept_validation_passes_sample_with_distinct_overlays(self):
         concept = self.sample_concept()
         producer.validate_concept_shape(concept)
+
+    def test_locked_laddu_story_repairs_repeated_overlay_without_skipping_editorial(self):
+        concept = self.sample_concept()
+        concept["title"] = "बीस लड्डुओं का चोर"
+        concept["beats"][5]["overlay_text"] = concept["beats"][5]["voiceover"]
+        with patch.object(producer, "text_json") as mocked:
+            repaired = producer.repair_concept_structure(concept)
+        self.assertEqual(repaired["beats"][5]["overlay_text"], "मिठाई की ऑडिट")
+        producer.validate_concept_shape(repaired)
+        mocked.assert_not_called()
 
     def test_structural_repair_normalizes_unknown_overlay_without_extra_ai_call(self):
         concept = self.sample_concept()
