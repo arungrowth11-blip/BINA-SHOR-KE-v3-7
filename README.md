@@ -5,7 +5,7 @@ A private GitHub Actions + Kaggle GPU pipeline for original Hindi faceless Reels
 ## Architecture
 
 - **Primary writer:** Gemini 3.8 Flash Free Tier.
-- **Optional text failover / independent editor:** Groq `openai/gpt-oss-120b` Free, Mistral `ministral-8b-latest` in Studio Free mode, and Cloudflare Workers AI `@cf/meta/llama-3.1-8b-instruct` only with explicit Free-plan opt-in. Requests fail over sequentially; there is no paid route or parallel prompt fan-out.
+- **Optional text failover / independent editor:** Groq `openai/gpt-oss-120b` Free, Mistral `ministral-8b-latest` in Studio Free mode, Cloudflare Workers AI `@cf/meta/llama-3.1-8b-instruct` only with explicit Free-plan opt-in, and OpenRouter `openrouter/free` as the last text + multimodal fallback. OpenRouter Free currently allows 50 requests/day and 20 requests/minute; failed attempts count against the daily cap. Workers AI Free currently allocates 10,000 Neurons/day. Neither service is unlimited or guaranteed available. Requests fail over sequentially; there is no paid route or parallel prompt fan-out.
 - **Narration:** Gemini 3.8 Flash-Lite TTS generates separate character dialogue turns with speaker-specific voice IDs. Each WAV is validated and measured before the final editorial shot prompts and image-first still/parallax dispatch. Voice mappings are candidates requiring Hindi listening review; they are not guarantees of a character's exact age or acting quality.
 - **Primary visual generation:** FLUX.1 Schnell Q4_K_S GGUF through ComfyUI, 4-step still-image graphs, one vertical 704×1280 still per narrative beat. Pinned Depth Anything V2 Small estimates depth; OpenCV/FFmpeg generates camera-driven parallax motion. Editorial master is 1080×1920 at 30 FPS. The default story plan routes 100% of editorial shots through depth-parallax and dispatches no Wan video calls.
 - **Legacy renderer:** Wan2.2 TI2V-5B Q4_K_M GGUF remains available for already-created legacy jobs and older manifests; it is not the default generation route.
@@ -33,7 +33,7 @@ See [`README_HINDI.md`](README_HINDI.md) for the Windows/GitHub Desktop walkthro
 - `KAGGLE_USERNAME`
 - `KAGGLE_KEY`
 
-Recommended optional free text keys: `GROQ_API_KEY` and `MISTRAL_API_KEY`. Cloudflare uses `CF_ACCOUNT_ID`, `CF_API_TOKEN`, and exact opt-in secret `CF_WORKERS_AI_FREE_ONLY=YES`; it is OFF by default because Workers Paid usage above the free allocation can be billable. Do not enable it unless you have confirmed the account is on Workers Free. Do not configure billing/Pay-as-you-go for Gemini, Groq or Mistral. Disable GitHub Actions paid overage.
+Recommended optional free text keys: `GROQ_API_KEY`, `MISTRAL_API_KEY`, and `OPENROUTER_API_KEY`. OpenRouter must use the explicit `openrouter/free` model route; do not add credits, enable paid routing, or use a paid model ID. Its current free account ceiling is 50 requests/day (20/minute), and failed attempts also count. Cloudflare uses `CF_ACCOUNT_ID`, `CF_API_TOKEN`, and exact opt-in secret `CF_WORKERS_AI_FREE_ONLY=YES`; its current Workers Free allocation is 10,000 Neurons/day and it is OFF by default because Workers Paid usage above that allocation is billable. Enable it only after confirming the account is on Workers Free. Do not configure billing/Pay-as-you-go for any provider. Disable GitHub Actions paid overage.
 
 Run: `preflight` → `plan-one` → confirm the Reel is QA-passed and delivered to Telegram → send `/approve title=Exact Reel Title` → run `plan-week`. The workflow re-checks Telegram updates and requires the persistent one-Reel qualification record plus a qualified GPU benchmark before dispatching a weekly batch. The system has not yet been live-tested against your API/GPU/Telegram accounts. Free provider quotas and Kaggle GPU availability may change; the software stops rather than selecting a paid fallback.
 
@@ -47,6 +47,7 @@ No guarantee of artifact-free video, audience distribution, 10,000 views, moneti
 - [Groq models](https://console.groq.com/docs/models) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
 - [Mistral Free mode](https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key)
 - [Cloudflare Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [OpenAI-compatible endpoints](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/)
+- [OpenRouter free models and router](https://openrouter.ai/collections/free-models/) · [OpenRouter free limits](https://openrouter.ai/pricing)
 - [Hugging Face Inference Providers pricing](https://huggingface.co/docs/inference-providers/pricing)
 - [Kaggle GPU usage](https://www.kaggle.com/docs/efficient-gpu-usage) · [Wan2.2 TI2V-5B GGUF and license/NOTICE](https://huggingface.co/timfromhcs/Wan2.2-TI2V-5B-GGUF)
 
