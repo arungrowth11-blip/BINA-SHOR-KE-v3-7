@@ -55,6 +55,7 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
             GEMINI_API_KEY="test-gemini-key",
             GROQ_API_KEY="test-groq-key",
             MISTRAL_API_KEY="test-mistral-key",
+            MISTRAL_FREE_ONLY=False,
             CF_WORKERS_AI_ENABLED=False,
             CF_ACCOUNT_ID="",
             CF_API_TOKEN="",
@@ -88,49 +89,37 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
         self.assertEqual(producer._LAST_TEXT_PROVIDER_USED, "groq")
         self.assertIn("gemini", producer._PROVIDER_COOLDOWN_UNTIL)
 
-    def test_groq_malformed_json_routes_on_to_mistral(self) -> None:
+    def test_groq_malformed_json_fails_closed_without_unattested_mistral(self) -> None:
         groq_bad_json = _chat_response("This is not JSON")
-        mistral_ok = _chat_response('{"status":"ok","provider":"mistral"}')
         with patch.object(
             producer, "_gemini_json_request", side_effect=self._gemini_repeated_failure(_gemini_503())
-        ), patch.object(producer.requests, "post", side_effect=[groq_bad_json, mistral_ok]) as http_post:
-            result = producer.text_json("system", "integration test", temperature=0.0, timeout=3)
+        ), patch.object(producer.requests, "post", return_value=groq_bad_json) as http_post:
+            with self.assertRaisesRegex(RuntimeError, "All configured free text providers failed"):
+                producer.text_json("system", "integration test", temperature=0.0, timeout=3)
 
-        self.assertEqual(result, {"status": "ok", "provider": "mistral"})
         urls = [call.args[0] for call in http_post.call_args_list]
-        self.assertEqual(
-            urls,
-            [
-                "https://api.groq.com/openai/v1/chat/completions",
-                "https://api.mistral.ai/v1/chat/completions",
-            ],
-        )
-        self.assertEqual(producer._LAST_TEXT_PROVIDER_USED, "mistral")
+        self.assertEqual(urls, ["https://api.groq.com/openai/v1/chat/completions"])
+        self.assertIsNone(producer._LAST_TEXT_PROVIDER_USED)
 
-    def test_gemini_and_groq_timeouts_route_to_mistral(self) -> None:
+    def test_gemini_and_groq_timeouts_fail_closed_without_unattested_mistral(self) -> None:
         timeout = requests.Timeout("simulated upstream timeout")
-        mistral_ok = _chat_response('{"status":"ok","provider":"mistral"}')
         with patch.object(
             producer, "_gemini_json_request", side_effect=self._gemini_repeated_failure(timeout)
-        ), patch.object(producer.requests, "post", side_effect=[requests.Timeout("Groq timeout"), mistral_ok]) as http_post:
-            result = producer.text_json("system", "integration test", temperature=0.0, timeout=3)
+        ), patch.object(producer.requests, "post", side_effect=requests.Timeout("Groq timeout")) as http_post:
+            with self.assertRaisesRegex(RuntimeError, "All configured free text providers failed"):
+                producer.text_json("system", "integration test", temperature=0.0, timeout=3)
 
-        self.assertEqual(result, {"status": "ok", "provider": "mistral"})
         urls = [call.args[0] for call in http_post.call_args_list]
-        self.assertEqual(
-            urls,
-            [
-                "https://api.groq.com/openai/v1/chat/completions",
-                "https://api.mistral.ai/v1/chat/completions",
-            ],
-        )
+        self.assertEqual(urls, ["https://api.groq.com/openai/v1/chat/completions"])
         self.assertIn("gemini", producer._PROVIDER_COOLDOWN_UNTIL)
         self.assertIn("groq", producer._PROVIDER_COOLDOWN_UNTIL)
+        self.assertNotIn("mistral", producer._PROVIDER_COOLDOWN_UNTIL)
 
     def test_independent_editorial_review_uses_an_alternate_provider_then_mistral(self) -> None:
         # The draft writer was Gemini, so the reviewer must try Groq before Mistral.
         producer._LAST_TEXT_PROVIDER_USED = "gemini"
-        with patch.object(producer, "groq_json", side_effect=RuntimeError("Groq HTTP 503: simulated outage")) as groq, \
+        with patch.object(producer, "MISTRAL_FREE_ONLY", True), \
+             patch.object(producer, "groq_json", side_effect=RuntimeError("Groq HTTP 503: simulated outage")) as groq, \
              patch.object(producer, "mistral_json", return_value={"review": "mistral"}) as mistral, \
              patch.object(producer, "gemini_json") as gemini:
             result = producer.independent_review_json("reviewer system", "review this draft", timeout=3)
@@ -142,25 +131,19 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
 
     def test_all_free_providers_fail_closed_without_cloudflare_or_paid_fallback(self) -> None:
         groq_503 = _response(503, text="simulated Groq 503")
-        mistral_429 = _response(429, text="simulated Mistral rate limit")
         with patch.object(
             producer, "_gemini_json_request", side_effect=self._gemini_repeated_failure(_gemini_503())
-        ), patch.object(producer.requests, "post", side_effect=[groq_503, mistral_429]) as http_post, patch.object(
+        ), patch.object(producer.requests, "post", return_value=groq_503) as http_post, patch.object(
             producer, "cloudflare_json", side_effect=AssertionError("Cloudflare must remain disabled")
         ) as cloudflare:
             with self.assertRaisesRegex(RuntimeError, "All configured free text providers failed; no paid fallback was attempted"):
                 producer.text_json("system", "integration test", temperature=0.0, timeout=3)
 
         urls = [call.args[0] for call in http_post.call_args_list]
-        self.assertEqual(
-            urls,
-            [
-                "https://api.groq.com/openai/v1/chat/completions",
-                "https://api.mistral.ai/v1/chat/completions",
-            ],
-        )
+        self.assertEqual(urls, ["https://api.groq.com/openai/v1/chat/completions"])
         cloudflare.assert_not_called()
-        self.assertTrue({"gemini", "groq", "mistral"}.issubset(producer._PROVIDER_COOLDOWN_UNTIL))
+        self.assertTrue({"gemini", "groq"}.issubset(producer._PROVIDER_COOLDOWN_UNTIL))
+        self.assertNotIn("mistral", producer._PROVIDER_COOLDOWN_UNTIL)
 
 
 if __name__ == "__main__":
