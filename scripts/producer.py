@@ -302,6 +302,34 @@ def cloudflare_json(system: str, user_prompt: str, temperature: float = 0.8, tim
     return extract_json(content)
 
 
+def _provider_retry_after_seconds(exc: Exception) -> float | None:
+    """Read a bounded provider retry delay from Retry-After or common 429 response text."""
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", {}) or {}
+    raw_header = headers.get("Retry-After") or headers.get("retry-after")
+    if raw_header is not None:
+        try:
+            return max(0.0, float(raw_header))
+        except (TypeError, ValueError):
+            pass
+
+    message = str(exc)
+    match = re.search(
+        r"(?:try again in|retry after)\\s*[:=]?\\s*(\\d+(?:\\.\\d+)?)\\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)\\b",
+        message,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    value = float(match.group(1))
+    unit = match.group(2).lower()
+    if unit in {"ms", "millisecond", "milliseconds"}:
+        return value / 1000.0
+    if unit in {"m", "min", "mins", "minute", "minutes"}:
+        return value * 60.0
+    return value
+
+
 def _provider_failure_cooldown(name: str, exc: Exception) -> None:
     message = str(exc).lower()
     permanent = any(token in message for token in ("http 400", "http 401", "http 402", "http 403", "http 404", "invalid api key", "unauthorized", "model_not_found", "unknown model"))
@@ -309,12 +337,16 @@ def _provider_failure_cooldown(name: str, exc: Exception) -> None:
         _PROVIDER_DISABLED_THIS_RUN.add(name)
         log(f"Provider circuit opened for {name} for the remainder of this run (configuration/model error).")
     elif any(token in message for token in ("http 429", "quota", "rate limit", "resource_exhausted")):
-        _PROVIDER_COOLDOWN_UNTIL[name] = time.monotonic() + 900
-        log(f"Provider circuit opened for {name} for 15 minutes (quota/rate-limit response).")
+        retry_after = _provider_retry_after_seconds(exc)
+        cooldown = 900.0 if retry_after is None else min(900.0, max(1.0, retry_after + 0.5))
+        _PROVIDER_COOLDOWN_UNTIL[name] = time.monotonic() + cooldown
+        if retry_after is None:
+            log(f"Provider circuit opened for {name} for 15 minutes (quota/rate-limit response without a retry hint).")
+        else:
+            log(f"Provider circuit opened for {name} for {cooldown:.1f}s (honouring provider retry hint).")
     elif any(token in message for token in ("http 500", "http 502", "http 503", "http 504", "timeout", "connection", "temporarily unavailable")):
         _PROVIDER_COOLDOWN_UNTIL[name] = time.monotonic() + 120
         log(f"Provider circuit opened for {name} for 2 minutes (transient failure).")
-
 
 def _provider_available(name: str) -> bool:
     if name in _PROVIDER_DISABLED_THIS_RUN:
@@ -362,28 +394,45 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
 
 
 def independent_review_json(system: str, user_prompt: str, temperature: float = 0.2, timeout: int = 120) -> dict[str, Any]:
-    """Prefer a different model family for the critic, then fail over within configured free providers."""
-    order = _text_provider_order(prefer_independent=True)
-    # A real second opinion should come from a different provider than the author where possible.
-    # If only one free provider is configured, it remains the last-resort reviewer.
-    if _LAST_TEXT_PROVIDER_USED and len(order) > 1:
-        author = [item for item in order if item[0] == _LAST_TEXT_PROVIDER_USED]
-        order = [item for item in order if item[0] != _LAST_TEXT_PROVIDER_USED] + author
-    if not order:
-        raise RuntimeError("No text AI provider is configured for editorial review.")
+    """Prefer an independent free model; honour short rate-limit resets with bounded retries."""
     failures = []
-    for index, (name, provider) in enumerate(order):
-        try:
-            result = provider(system, user_prompt, temperature=temperature, timeout=timeout)
-            if index:
-                log(f"Editorial critic used {name} after preferred independent provider failed.")
-            return result
-        except Exception as exc:
-            failures.append(f"{name}: {str(exc)[:300]}")
-            _provider_failure_cooldown(name, exc)
-            log(f"Editorial critic provider {name} failed: {str(exc)[:220]}")
-    raise RuntimeError("No configured free provider could complete the editorial review. " + " | ".join(failures))
+    max_short_retry_rounds = 2
+    for retry_round in range(max_short_retry_rounds + 1):
+        order = _text_provider_order(prefer_independent=True)
+        # A real second opinion should come from a different provider than the author where possible.
+        # If only one free provider is configured/available, it remains the last-resort reviewer.
+        if _LAST_TEXT_PROVIDER_USED and len(order) > 1:
+            author = [item for item in order if item[0] == _LAST_TEXT_PROVIDER_USED]
+            order = [item for item in order if item[0] != _LAST_TEXT_PROVIDER_USED] + author
+        if not order:
+            break
 
+        short_retry_hints = []
+        for index, (name, provider) in enumerate(order):
+            try:
+                result = provider(system, user_prompt, temperature=temperature, timeout=timeout)
+                if index:
+                    log(f"Editorial critic used {name} after preferred independent provider failed.")
+                return result
+            except Exception as exc:
+                failures.append(f"{name}: {str(exc)[:300]}")
+                retry_after = _provider_retry_after_seconds(exc)
+                if retry_after is not None and 0 <= retry_after <= 30:
+                    short_retry_hints.append(retry_after)
+                _provider_failure_cooldown(name, exc)
+                log(f"Editorial critic provider {name} failed: {str(exc)[:220]}")
+
+        # Some free endpoints (including Groq TPM) return a precise reset hint.
+        # Retry only short, explicit hints; never sleep through long quota windows or
+        # silently switch to a paid service. Rebuild the order after waiting so the
+        # circuit breaker can admit only providers whose cooldown has actually expired.
+        if retry_round >= max_short_retry_rounds or not short_retry_hints:
+            break
+        wait_seconds = min(30.0, max(1.0, min(short_retry_hints) + 0.5))
+        log(f"Editorial critic waiting {wait_seconds:.1f}s for an explicit free-provider rate-limit reset; bounded retry {retry_round + 1}/{max_short_retry_rounds}.")
+        time.sleep(wait_seconds)
+
+    raise RuntimeError("No configured free provider could complete the editorial review. " + " | ".join(failures))
 
 def extract_json(text: str) -> dict[str, Any]:
     text = text.strip()
