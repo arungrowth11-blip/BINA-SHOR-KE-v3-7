@@ -66,6 +66,8 @@ jobs:
         run: |
           python - <<'PY'
           import json, os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
           from pathlib import Path
           data = json.loads(Path("data/launch_laddu_reel.json").read_text(encoding="utf-8"))
           required = ("title", "story_brief", "visual_style")
@@ -74,6 +76,7 @@ jobs:
               raise SystemExit("Owner launch brief is incomplete: " + ", ".join(missing))
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write("BSK_STORY_TITLE=" + data["title"].replace("\n", " ") + "\n")
+              env.write("BSK_LAUNCH_STARTED_AT_IST=" + datetime.now(ZoneInfo("Asia/Kolkata")).isoformat(timespec="seconds") + "\n")
               for key in ("story_brief", "visual_style"):
                   value = str(data[key]).strip()
                   env.write("BSK_" + key.upper() + "<<BSK_EOF\n" + value + "\nBSK_EOF\n")
@@ -135,6 +138,48 @@ jobs:
       - name: Run one fresh owner-directed Reel through the free GPU pipeline
         id: plan
         run: python scripts/studio_pipeline.py plan-one
+
+      - name: Poll GPU, finalize, run QA and deliver the review kit to Telegram
+        id: finalize
+        timeout-minutes: 150
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys, time
+          from datetime import datetime
+          from pathlib import Path
+          pending_path = Path("data/pending_gpu_job.json")
+          terminal_bad = {"finalize_failed", "qa_rejected", "gpu_failed", "dispatch_unknown", "dispatch_failed", "archived_abandoned"}
+          for attempt in range(70):
+              pending = json.loads(pending_path.read_text(encoding="utf-8"))
+              status = pending.get("status")
+              if status == "delivered":
+                  start = datetime.fromisoformat(pending.get("requested_at_ist") or pending["created_at_ist"])
+                  end = datetime.fromisoformat(pending.get("completed_at_ist") or pending.get("delivery_completed_at_ist") or pending["created_at_ist"])
+                  elapsed = max(0, int((end - start).total_seconds()))
+                  print(f"REEL_DELIVERED title={pending['reels'][0].get('title')} elapsed={elapsed//3600:02d}:{(elapsed%3600)//60:02d}:{elapsed%60:02d} (HH:MM:SS)")
+                  print("Video, cover, message and publish-kit steps were already gated by the production pipeline.")
+                  break
+              if status in terminal_bad:
+                  raise SystemExit(f"Reel stopped safely at status={status}; details={pending.get('finalize_error') or pending.get('qa_rejection_reason') or pending.get('gpu_error') or pending.get('dispatch_error')}")
+              if status not in {"gpu_running", "gpu_complete", "finalizing"}:
+                  raise SystemExit(f"Unexpected pending status while polling: {status}")
+              result = subprocess.run([sys.executable, "scripts/studio_pipeline.py", "poll-finalize"], text=True)
+              latest = json.loads(pending_path.read_text(encoding="utf-8"))
+              if latest.get("status") == "delivered":
+                  start = datetime.fromisoformat(latest.get("requested_at_ist") or latest["created_at_ist"])
+                  end = datetime.fromisoformat(latest.get("completed_at_ist") or latest.get("delivery_completed_at_ist") or latest["created_at_ist"])
+                  elapsed = max(0, int((end - start).total_seconds()))
+                  print(f"REEL_DELIVERED title={latest['reels'][0].get('title')} elapsed={elapsed//3600:02d}:{(elapsed%3600)//60:02d}:{elapsed%60:02d} (HH:MM:SS)")
+                  break
+              latest_status = latest.get("status")
+              if result.returncode != 0 or latest_status in terminal_bad:
+                  raise SystemExit(f"Finalization failed safely: status={latest_status}; error={latest.get('finalize_error') or latest.get('qa_rejection_reason') or latest.get('gpu_error')}")
+              if latest_status not in {"gpu_running", "gpu_complete", "finalizing"}:
+                  raise SystemExit(f"Poll returned but pending state is unexpected: {latest_status}")
+              print(f"GPU remains {latest_status}; poll {attempt + 1}/70. No duplicate GPU run will be queued.")
+              time.sleep(120)
+          else:
+              raise SystemExit("GPU did not finish within this guarded 140-minute polling window. State is preserved for the scheduled poller; no second GPU job was started.")
 
       - name: Upload run evidence and review kit
         if: always()
