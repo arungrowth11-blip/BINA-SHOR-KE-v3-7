@@ -2039,7 +2039,7 @@ def gemini_json_with_images(
     if not order:
         raise RuntimeError(
             "No configured free-tier vision providers are available "
-            "(Gemini, Groq, Mistral, or explicitly enabled Cloudflare Workers AI)."
+            "(Gemini, Groq, Mistral, explicitly enabled Cloudflare Workers AI, or OpenRouter Free Router)."
         )
     contact_sheet = _visual_contact_sheet(image_paths)
     failures: list[str] = []
