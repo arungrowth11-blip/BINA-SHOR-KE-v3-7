@@ -51,6 +51,50 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def validate_model_revision(key: str, revision) -> str | None:
+    """Accept only immutable 40-character Hugging Face commit SHAs in a saved lock."""
+    if revision is None or str(revision).strip() == "":
+        return None
+    value = str(revision).strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", value):
+        raise RuntimeError(
+            f"Invalid locked Hugging Face revision for {key}: {value!r}. "
+            "Expected a 40-character immutable commit SHA; refusing to download."
+        )
+    return value
+
+
+def hf_cache_revision(path) -> str:
+    """Extract the immutable Hugging Face snapshot SHA, not a nested model subfolder name."""
+    candidate = os.path.abspath(os.fspath(path))
+
+    def from_snapshot(raw_path: str) -> str | None:
+        parts = Path(raw_path).parts
+        for index, part in enumerate(parts[:-1]):
+            if part == "snapshots":
+                revision = parts[index + 1]
+                if re.fullmatch(r"[0-9a-f]{40}", revision):
+                    return revision
+                raise RuntimeError(
+                    f"Hugging Face cache snapshot has an invalid revision component: {revision!r}"
+                )
+        return None
+
+    revision = from_snapshot(candidate)
+    if revision:
+        return revision
+    if os.path.islink(candidate):
+        target = os.readlink(candidate)
+        if not os.path.isabs(target):
+            target = os.path.join(os.path.dirname(candidate), target)
+        revision = from_snapshot(os.path.abspath(target))
+        if revision:
+            return revision
+    raise RuntimeError(
+        f"Could not determine a 40-character Hugging Face snapshot SHA from model path: {candidate}"
+    )
+
+
 def valid_scene_file(path: Path) -> tuple[bool, float]:
     if not path.is_file() or path.stat().st_size < 100_000 or shutil.which('ffprobe') is None:
         return False, 0.0
@@ -238,26 +282,36 @@ def install_comfyui():
     from huggingface_hub import hf_hub_download
     paths = {
         'unet': ('timfromhcs/Wan2.2-TI2V-5B-GGUF', 'Wan2.2-TI2V-5B-Q4_K_M.gguf', COMFY / 'models' / 'unet' / 'Wan2.2-TI2V-5B-Q4_K_M.gguf'),
-        'clip': ('Comfy-Org/Wan_2.1_ComfyUI_repackaged', 'split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors', COMFY / 'models' / 'text_encoders' / 'umt5_xxl_fp8_e4m3fn_scaled.safetensors'),
+        'clip': ('Comfy-Org/Wan_2.2_ComfyUI_Repackaged', 'split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors', COMFY / 'models' / 'text_encoders' / 'umt5_xxl_fp8_e4m3fn_scaled.safetensors'),
         'vae': ('Comfy-Org/Wan_2.2_ComfyUI_Repackaged', 'split_files/vae/wan2.2_vae.safetensors', COMFY / 'models' / 'vae' / 'wan2.2_vae.safetensors'),
     }
     model_revisions = {}
     locked_revisions = lock.get('model_revisions') if isinstance(lock.get('model_revisions'), dict) else {}
     for key, (repo, filename, dest) in paths.items():
         dest.parent.mkdir(parents=True, exist_ok=True)
+        revision = validate_model_revision(key, locked_revisions.get(key))
         if dest.exists() or dest.is_symlink():
-            # This worker starts fresh each run; a pre-existing link is unexpected and must not silently change revision.
             if dest.is_symlink():
-                model_revisions[key] = Path(dest.resolve()).parent.name
+                actual_revision = hf_cache_revision(dest)
+                if revision and actual_revision != revision:
+                    raise RuntimeError(
+                        f"Existing {key} model link resolves to revision {actual_revision}, "
+                        f"but the manifest locks {revision}; refusing silent model drift."
+                    )
+                model_revisions[key] = actual_revision
                 continue
             raise RuntimeError(f'Model path already exists as a non-symlink; refusing to guess revision: {dest}')
-        revision = locked_revisions.get(key)
         print(f'Downloading model component: {key} ({repo}/{filename})' + (f' at locked revision {revision}' if revision else ' at current revision for first lock'))
         kwargs = {'repo_id': repo, 'filename': filename, 'cache_dir': str(HF_CACHE)}
         if revision:
             kwargs['revision'] = revision
         cached = Path(hf_hub_download(**kwargs))
-        model_revisions[key] = cached.parent.name
+        actual_revision = hf_cache_revision(cached)
+        if revision and actual_revision != revision:
+            raise RuntimeError(
+                f"Downloaded {key} model snapshot {actual_revision} does not match locked revision {revision}."
+            )
+        model_revisions[key] = actual_revision
         dest.symlink_to(cached)
     return {
         'gpu': gpu_name,
