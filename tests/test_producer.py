@@ -176,6 +176,28 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertTrue(payload["options"]["rejectIfBusy"])
 
 
+    def test_openrouter_free_router_uses_explicit_zero_cost_model(self):
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {"choices": [{"finish_reason": "stop", "message": {"content": '{"ok": true}'}}]}
+        with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), \
+             patch.object(producer.requests, "post", return_value=response) as mocked:
+            result = producer.openrouter_json("system", "make json")
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(mocked.call_args.args[0], "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(mocked.call_args.kwargs["headers"]["Authorization"], "Bearer test-openrouter-key")
+        payload = mocked.call_args.kwargs["json"]
+        self.assertEqual(payload["model"], "openrouter/free")
+        self.assertEqual(payload["response_format"], {"type": "json_object"})
+        self.assertFalse(payload["stream"])
+
+    def test_openrouter_is_disabled_without_a_key(self):
+        with patch.object(producer, "OPENROUTER_API_KEY", ""), patch.object(producer.requests, "post") as mocked:
+            with self.assertRaisesRegex(RuntimeError, "OPENROUTER_API_KEY is absent"):
+                producer.openrouter_json("system", "prompt")
+        mocked.assert_not_called()
+
+
     def test_gemini_retry_honours_retry_after_header(self):
         response = Mock()
         response.headers = {"Retry-After": "12"}
@@ -327,6 +349,27 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertEqual(result["visual_qa_model"], "ministral-8b-2512")
         self.assertEqual(request.call_count, 2)
         self.assertEqual(request.call_args.args[0], "Mistral")
+
+    def test_vision_router_falls_back_to_openrouter_free_multimodal_route(self):
+        with tempfile.TemporaryDirectory() as folder:
+            frame = Path(folder) / "frame.jpg"
+            frame.write_bytes(b"frame-bytes")
+            with patch.dict(os.environ, {"BSK_VISION_PROVIDER": "gemini"}), \
+                 patch.object(producer, "GEMINI_API_KEY", "gemini-key"), \
+                 patch.object(producer, "GROQ_API_KEY", ""), \
+                 patch.object(producer, "MISTRAL_API_KEY", ""), \
+                 patch.object(producer, "CF_WORKERS_AI_ENABLED", False), \
+                 patch.object(producer, "OPENROUTER_API_KEY", "openrouter-key"), \
+                 patch.object(producer, "_gemini_visual_qa_request", side_effect=RuntimeError("Gemini HTTP 503: unavailable")), \
+                 patch.object(producer, "_openai_compatible_visual_qa_request", return_value=valid_visual_scorecard()) as router:
+                result = producer.gemini_json_with_images("system", "inspect every frame", [frame])
+        self.assertEqual(result["visual_qa_provider"], "OpenRouter Free Router")
+        self.assertEqual(result["visual_qa_model"], "openrouter/free")
+        self.assertEqual(result["visual_qa_batches"], 1)
+        router.assert_called_once()
+        self.assertEqual(router.call_args.args[0], "OpenRouter Free Router")
+        self.assertEqual(router.call_args.args[1], "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(router.call_args.args[2], "openrouter-key")
 
     def test_mistral_vision_request_uses_base64_image_and_json_mode(self):
         response = Mock()
@@ -517,6 +560,17 @@ class FactoryLogicTests(unittest.TestCase):
             result = producer.text_json("system", "prompt")
         self.assertEqual(result["writer"], "mistral")
         mistral.assert_called_once()
+
+    def test_text_router_uses_openrouter_free_router_after_other_free_routes_are_unavailable(self):
+        with patch.object(producer, "GEMINI_API_KEY", ""), \
+             patch.object(producer, "GROQ_API_KEY", ""), \
+             patch.object(producer, "MISTRAL_API_KEY", ""), \
+             patch.object(producer, "CF_WORKERS_AI_ENABLED", False), \
+             patch.object(producer, "OPENROUTER_API_KEY", "openrouter-key"), \
+             patch.object(producer, "openrouter_json", return_value={"writer": "openrouter"}) as router:
+            result = producer.text_json("system", "prompt")
+        self.assertEqual(result, {"writer": "openrouter"})
+        router.assert_called_once()
 
     def test_independent_review_waits_once_for_short_tpm_reset(self):
         provider = lambda *args, **kwargs: producer.groq_json(*args, **kwargs)
