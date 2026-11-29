@@ -58,6 +58,9 @@ class WorkflowConfigTests(unittest.TestCase):
             self.assertIn("BSK_MISTRAL_FREE_ONLY: ${{ vars.BSK_MISTRAL_FREE_ONLY }}", body)
             self.assertIn("BSK_MISTRAL_FREE_ONLY: ${{ vars.BSK_MISTRAL_FREE_ONLY }}", body)
             self.assertIn('CF_TEXT_MODEL: "@cf/meta/llama-3.1-8b-instruct"', body)
+            self.assertIn("OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}", body)
+            self.assertIn("OPENROUTER_TEXT_MODEL: openrouter/free", body)
+            self.assertIn("OPENROUTER_VISION_MODEL: openrouter/free", body)
 
 
     def test_gpu_workflow_has_guarded_same_reel_retry_action(self):
