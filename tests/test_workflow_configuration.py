@@ -123,5 +123,16 @@ class WorkflowConfigTests(unittest.TestCase):
         self.assertIn("'paid_fallback': False", runner)
         self.assertIn("'auto_facebook_publish': False", runner)
 
+
+    def test_laddu_launch_archives_only_a_verified_terminal_failed_job(self):
+        body = (ROOT / ".github" / "workflows" / "launch-laddu-reel.yml").read_text(encoding="utf-8")
+        self.assertIn("branches: [main, repair/wan22-hf-revision-lock-20261130]", body)
+        self.assertIn('allowed_pending_statuses = {"gpu_failed", "finalize_failed", "qa_rejected"}', body)
+        self.assertIn('status in {"RUNNING", "QUEUED", "COMPILING", "CREATED", "UNKNOWN"}', body)
+        self.assertIn('status not in {"COMPLETE", "ERROR", "CANCELLED"}', body)
+        self.assertIn("refusing to overwrite", body)
+        self.assertNotIn('expected_id = "20261031_115742"', body)
+        self.assertIn("python -m compileall -q scripts tests", body)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
