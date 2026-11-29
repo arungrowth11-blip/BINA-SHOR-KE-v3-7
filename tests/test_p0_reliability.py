@@ -116,9 +116,9 @@ class P0ReliabilityIntegrationTests(unittest.TestCase):
             old_path = studio_pipeline.TOOLCHAIN_LOCK
             studio_pipeline.TOOLCHAIN_LOCK = Path(folder) / "toolchain_lock.json"
             observed = {
-                "comfyui_commit": "comfy-sha",
-                "comfyui_gguf_commit": "gguf-sha",
-                "model_revisions": {"unet": "unet-sha", "clip": "clip-sha", "vae": "vae-sha"},
+                "comfyui_commit": "a" * 40,
+                "comfyui_gguf_commit": "b" * 40,
+                "model_revisions": {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40},
                 "runtime_packages": {"torch": "2.x"},
                 "total_elapsed_seconds": 1800,
                 "scenes": [{"generation_elapsed_seconds": 120} for _ in range(5)],
