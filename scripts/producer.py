@@ -373,23 +373,45 @@ def _text_provider_order(prefer_independent: bool = False) -> list[tuple[str, An
 
 
 def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
-    """Use a bounded provider cascade. It never has a paid provider or paid fallback."""
+    """Use a bounded free-provider cascade with short, explicit rate-limit retries only."""
     global _LAST_TEXT_PROVIDER_USED
-    order = _text_provider_order(prefer_independent=False)
-    if not order:
+    initial_order = _text_provider_order(prefer_independent=False)
+    if not initial_order:
         raise RuntimeError("No text AI provider is configured. Add GEMINI_API_KEY and/or an optional Groq/Mistral key.")
+
     failures = []
-    for index, (name, provider) in enumerate(order):
-        try:
-            result = provider(system, user_prompt, temperature=temperature, timeout=timeout)
-            if index:
-                log(f"Text generation recovered through {name} after an earlier provider failed.")
-            _LAST_TEXT_PROVIDER_USED = name
-            return result
-        except Exception as exc:
-            failures.append(f"{name}: {str(exc)[:350]}")
-            _provider_failure_cooldown(name, exc)
-            log(f"Text provider {name} failed: {str(exc)[:240]}")
+    max_short_retry_rounds = 2
+    for retry_round in range(max_short_retry_rounds + 1):
+        order = _text_provider_order(prefer_independent=False)
+        if not order:
+            break
+        short_retry_hints = []
+        for index, (name, provider) in enumerate(order):
+            try:
+                result = provider(system, user_prompt, temperature=temperature, timeout=timeout)
+                if index or retry_round:
+                    log(f"Text generation recovered through {name} after a provider failure/rate-limit reset.")
+                _LAST_TEXT_PROVIDER_USED = name
+                return result
+            except Exception as exc:
+                failures.append(f"{name}: {str(exc)[:350]}")
+                retry_after = _provider_retry_after_seconds(exc)
+                if retry_after is not None and 0 <= retry_after <= 30:
+                    short_retry_hints.append(retry_after)
+                _provider_failure_cooldown(name, exc)
+                log(f"Text provider {name} failed: {str(exc)[:240]}")
+
+        # Retry only a provider that supplied a short, explicit reset hint. Never
+        # wait through a daily quota window, and never substitute a paid provider.
+        if retry_round >= max_short_retry_rounds or not short_retry_hints:
+            break
+        wait_seconds = min(30.0, max(1.0, min(short_retry_hints) + 0.5))
+        log(
+            f"Text generation waiting {wait_seconds:.1f}s for an explicit free-provider "
+            f"rate-limit reset; bounded retry {retry_round + 1}/{max_short_retry_rounds}."
+        )
+        time.sleep(wait_seconds)
+
     raise RuntimeError("All configured free text providers failed; no paid fallback was attempted. " + " | ".join(failures))
 
 
@@ -733,6 +755,39 @@ def repair_concept_structure(concept: dict[str, Any]) -> dict[str, Any]:
             log(f"Structural repair: Beat {i+1} overlay_type normalized to {fallback}.")
         else:
             beat["overlay_type"] = overlay_type
+
+    # The owner-locked Laddu story has fixed six-beat context labels. Repair only
+    # overlays that duplicate spoken narration; the independent editorial critic
+    # still evaluates the complete concept before production can proceed.
+    if str(concept.get("title", "")).strip() == "बीस लड्डुओं का चोर" and len(beats) == 6:
+        laddu_context_labels = [
+            "गिनती पक्की थी",
+            "चार चेहरे, खाली डिब्बा",
+            "रिया की नज़र",
+            "दाँत का बहाना",
+            "बूंदी का सुराग",
+            "मिठाई की ऑडिट",
+        ]
+        for i, beat in enumerate(beats):
+            if not isinstance(beat, dict):
+                continue
+            overlay = beat.get("overlay_text")
+            screen_text = beat.get("screen_text")
+            voiceover = beat.get("voiceover")
+            if not all(isinstance(value, str) for value in (overlay, screen_text, voiceover)):
+                continue
+            overlay_norm = normalize_for_similarity(overlay)
+            screen_norm = normalize_for_similarity(screen_text)
+            voice_norm = normalize_for_similarity(voiceover)
+            if overlay_norm and (
+                overlay_norm == screen_norm
+                or (overlay_norm in voice_norm and len(overlay_norm.split()) >= 4)
+            ):
+                beat["overlay_text"] = laddu_context_labels[i]
+                log(
+                    f"Structural repair: owner-locked Laddu Beat {i + 1} overlay "
+                    "replaced with a distinct contextual clue."
+                )
 
     invalid_lines = []
     for i, beat in enumerate(beats):
