@@ -49,6 +49,9 @@ jobs:
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_WORKERS_AI_FREE_ONLY: ${{ secrets.CF_WORKERS_AI_FREE_ONLY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENROUTER_TEXT_MODEL: openrouter/free
+      OPENROUTER_VISION_MODEL: openrouter/free
       BSK_TEXT_PROVIDER: gemini
       GROQ_TEXT_MODEL: openai/gpt-oss-120b
       MISTRAL_TEXT_MODEL: ministral-8b-latest
