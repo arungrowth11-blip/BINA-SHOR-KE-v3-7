@@ -169,6 +169,35 @@ def require_weekly_qualification(history: dict, saved_lock: dict) -> None:
             f'{estimated_hours:.1f} hours. Keep one-Reel jobs only; no paid fallback will be used.'
         )
 
+
+def validated_toolchain_lock(saved_lock: dict) -> dict:
+    """Validate persisted source/model pins before any provider request or GPU dispatch."""
+    if not isinstance(saved_lock, dict) or saved_lock.get('status') != 'locked':
+        return {}
+    for key in ('comfyui_commit', 'comfyui_gguf_commit'):
+        value = str(saved_lock.get(key, '')).strip()
+        if not re.fullmatch(r'[0-9a-f]{40}', value):
+            raise RuntimeError(
+                f'Saved toolchain lock has an invalid {key}: {value!r}. '
+                'A locked source revision must be a 40-character commit SHA.'
+            )
+    revisions = saved_lock.get('model_revisions')
+    if not isinstance(revisions, dict):
+        raise RuntimeError('Saved toolchain lock is missing model_revisions; refusing GPU dispatch.')
+    for key in ('unet', 'clip', 'vae'):
+        value = str(revisions.get(key, '')).strip()
+        if not re.fullmatch(r'[0-9a-f]{40}', value):
+            raise RuntimeError(
+                f'Saved toolchain lock has an invalid {key} model revision: {value!r}. '
+                'A locked model revision must be a 40-character immutable Hugging Face commit SHA. '
+                'No provider request or Kaggle GPU dispatch was started.'
+            )
+    return {
+        'comfyui_commit': saved_lock['comfyui_commit'],
+        'comfyui_gguf_commit': saved_lock['comfyui_gguf_commit'],
+        'model_revisions': {key: revisions[key] for key in ('unet', 'clip', 'vae')},
+    }
+
 def plan_week(reel_count: int = 3) -> int:
     if reel_count not in (1, 3):
         raise ValueError('This zero-spend workflow supports a one-Reel test or a 3-Reel weekly batch only.')
@@ -179,14 +208,7 @@ def plan_week(reel_count: int = 3) -> int:
         raise RuntimeError(f"There is already an unfinished GPU batch ({prior.get('job_id')}, status={prior.get('status')}). The system will not queue a duplicate batch; run poll-finalize or inspect the previous Kaggle job first.")
 
     saved_lock = load_json(TOOLCHAIN_LOCK, {}) or {}
-    toolchain_lock = {}
-    if saved_lock.get('status') == 'locked':
-        toolchain_lock = {
-            key: saved_lock[key] for key in ('comfyui_commit', 'comfyui_gguf_commit', 'model_revisions')
-            if saved_lock.get(key)
-        }
-        if len(toolchain_lock) != 3:
-            raise RuntimeError('Saved toolchain lock is incomplete. Do not run the weekly batch; use the no-code guide to reset the lock and pass a one-Reel requalification first.')
+    toolchain_lock = validated_toolchain_lock(saved_lock)
 
     history = producer.load_history()
     # Ingest owner-provided performance notes if Telegram has already been connected.
@@ -595,10 +617,14 @@ def verify_or_lock_toolchain(gpu_manifest: dict, job_id: str | None = None) -> d
         'model_revisions': gpu_manifest.get('model_revisions'),
         'runtime_packages': gpu_manifest.get('runtime_packages') if isinstance(gpu_manifest.get('runtime_packages'), dict) else {},
     }
-    if not observed['comfyui_commit'] or not observed['comfyui_gguf_commit']:
-        raise RuntimeError('GPU manifest is missing source commit SHAs; cannot establish a reproducible toolchain lock.')
+    if not re.fullmatch(r'[0-9a-f]{40}', observed['comfyui_commit']) or not re.fullmatch(r'[0-9a-f]{40}', observed['comfyui_gguf_commit']):
+        raise RuntimeError('GPU manifest contains an invalid ComfyUI/GGUF source revision; expected immutable 40-character commit SHAs.')
     if not isinstance(observed['model_revisions'], dict) or not all(observed['model_revisions'].get(k) for k in ('unet', 'clip', 'vae')):
         raise RuntimeError('GPU manifest is missing one or more model revision SHAs; cannot establish a reproducible model lock.')
+    for key in ('unet', 'clip', 'vae'):
+        revision = str(observed['model_revisions'].get(key, '')).strip()
+        if not re.fullmatch(r'[0-9a-f]{40}', revision):
+            raise RuntimeError(f'GPU manifest has an invalid immutable Hugging Face model revision for {key}: {revision!r}.')
 
     existing = load_json(TOOLCHAIN_LOCK, {}) or {}
     if existing.get('status') == 'locked':
