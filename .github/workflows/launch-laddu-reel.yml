@@ -1,0 +1,168 @@
+name: BINA SHOR KE — Owner-Directed Laddu Reel
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "data/launch_laddu_reel.json"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bina-shor-ke-studio
+  cancel-in-progress: false
+
+jobs:
+  launch-one:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CF_WORKERS_AI_FREE_ONLY: ${{ secrets.CF_WORKERS_AI_FREE_ONLY }}
+      BSK_TEXT_PROVIDER: gemini
+      GROQ_TEXT_MODEL: openai/gpt-oss-120b
+      MISTRAL_TEXT_MODEL: ministral-8b-latest
+      CF_TEXT_MODEL: "@cf/meta/llama-3.1-8b-instruct"
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      KAGGLE_KERNEL_SLUG: ${{ vars.KAGGLE_KERNEL_SLUG }}
+      GEMINI_TEXT_MODEL: gemini-3.8-flash
+      GEMINI_TTS_MODEL: gemini-3.8-flash-lite-tts
+      TTS_VOICE: Kore
+      REQUIRE_AI_VIDEO: "1"
+      BSK_ASR_QA: "1"
+      BSK_ASR_MODEL: large-v3-turbo
+      BSK_FREE_TIER_ONLY_ACK: "true"
+      HF_HOME: ~/.cache/huggingface
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg, fonts and free-tier dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra
+          ffmpeg -filters 2>/dev/null | grep -q subtitles
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m pip install --disable-pip-version-check -r requirements-asr.txt
+          python -m pip install --disable-pip-version-check "six>=1.16.0,<2" kaggle
+
+      - name: Load owner-locked story and animation brief
+        id: brief
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          data = json.loads(Path("data/launch_laddu_reel.json").read_text(encoding="utf-8"))
+          required = ("title", "story_brief", "visual_style")
+          missing = [key for key in required if not str(data.get(key, "")).strip()]
+          if missing:
+              raise SystemExit("Owner launch brief is incomplete: " + ", ".join(missing))
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write("BSK_STORY_TITLE=" + data["title"].replace("\n", " ") + "\n")
+              for key in ("story_brief", "visual_style"):
+                  value = str(data[key]).strip()
+                  env.write("BSK_" + key.upper() + "<<BSK_EOF\n" + value + "\nBSK_EOF\n")
+          print("Loaded owner-locked title and visual direction.")
+          PY
+
+      - name: Run repository tests before touching the old job state
+        run: python -m unittest discover -s tests -v
+
+      - name: Verify old Kaggle job is terminal and archive failed finalization
+        id: archive
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.kaggle"
+          printf '{"username":"%s","key":"%s"}' "$KAGGLE_USERNAME" "$KAGGLE_KEY" > "$HOME/.kaggle/kaggle.json"
+          chmod 600 "$HOME/.kaggle/kaggle.json"
+          python - <<'PY'
+          import json, shutil
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "scripts")
+          import studio_pipeline as sp
+
+          state = sp.load_json(sp.PENDING, {}) or {}
+          expected_id = "20261031_115742"
+          if state.get("job_id") != expected_id or state.get("status") != "finalize_failed":
+              raise SystemExit(
+                  "Refusing to archive unexpected pending job: "
+                  f"id={state.get('job_id')}, status={state.get('status')}"
+              )
+          kernel_id = str(state.get("kaggle_kernel_id", "")).strip()
+          if not kernel_id:
+              raise SystemExit("Old pending job has no Kaggle kernel id; refusing to start a second GPU job.")
+          status, raw = sp.kaggle_status(kernel_id)
+          print(f"Old Kaggle kernel status: {status}")
+          if status in {"RUNNING", "QUEUED", "COMPILING", "CREATED", "UNKNOWN"}:
+              raise SystemExit(
+                  "Old Kaggle kernel is not confirmed terminal. The official Kaggle CLI has no "
+                  "kernel-stop command, so this launcher will not fake a cancellation or start a duplicate. "
+                  "Stop the active session in Kaggle UI, then rerun the one-shot launch. "
+                  + raw[-1000:]
+              )
+          if status not in {"COMPLETE", "ERROR", "CANCELLED"}:
+              raise SystemExit("Unrecognized Kaggle terminal state; refusing to launch: " + status)
+          archive_dir = Path("data/archive")
+          archive_dir.mkdir(parents=True, exist_ok=True)
+          archive_path = archive_dir / f"pending_gpu_job_{expected_id}.json"
+          if archive_path.exists():
+              raise SystemExit(f"Archive already exists; refusing to overwrite: {archive_path}")
+          shutil.copy2(sp.PENDING, archive_path)
+          state["status"] = "archived_abandoned"
+          state["archived_at_ist"] = sp.datetime.now(sp.TZ).isoformat(timespec="seconds")
+          state["archived_reason"] = "Owner requested a fresh Laddu Chori Reel; previous finalization failed its scene-timing QA gate."
+          state["remote_terminal_status_at_archive"] = status
+          sp.write_json(sp.PENDING, state)
+          print(f"Archived old job without deleting its evidence: {archive_path}")
+          PY
+
+      - name: Run one fresh owner-directed Reel through the free GPU pipeline
+        id: plan
+        run: python scripts/studio_pipeline.py plan-one
+
+      - name: Upload run evidence and review kit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsk-laddu-one-reel-${{ github.run_number }}
+          path: |
+            data/pending_gpu_job.json
+            data/archive/**
+            data/history.json
+            data/telegram_state.json
+            data/performance_log.csv
+            data/toolchain_lock.json
+            kaggle_kernel/studio_kaggle.py
+            kaggle_kernel/kernel-metadata.json
+            output/**
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Persist state and consume one-shot launch marker
+        if: always() && steps.archive.outcome == 'success'
+        shell: bash
+        run: |
+          rm -f data/launch_laddu_reel.json
+          git config user.name "bina-shor-ke-studio[bot]"
+          git config user.email "bina-shor-ke-studio[bot]@users.noreply.github.com"
+          git add -A data/pending_gpu_job.json data/archive data/history.json data/telegram_state.json data/performance_log.csv data/toolchain_lock.json data/launch_laddu_reel.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Archive old Reel and record owner-directed laddu launch [skip ci]"
+            git push
+          fi
