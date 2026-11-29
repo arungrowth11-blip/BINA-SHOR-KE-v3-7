@@ -2,7 +2,7 @@ name: BINA SHOR KE — Owner-Directed Laddu Reel
 
 on:
   push:
-    branches: [main]
+    branches: [main, repair/wan22-hf-revision-lock-20261130]
     paths:
       - "data/launch_laddu_reel.json"
 
@@ -84,9 +84,18 @@ jobs:
           PY
 
       - name: Run repository tests before touching the old job state
-        run: python -m unittest discover -s tests -v
+        run: |
+          python -m compileall -q scripts tests
+          python -m unittest discover -s tests -v
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          for path in sorted(Path(".github/workflows").glob("*.yml")):
+              yaml.safe_load(path.read_text(encoding="utf-8"))
+              print(f"YAML OK: {path}")
+          PY
 
-      - name: Verify old Kaggle job is terminal and archive failed finalization
+      - name: Verify current failed Kaggle job is terminal and archive its evidence
         id: archive
         shell: bash
         run: |
@@ -94,45 +103,58 @@ jobs:
           printf '{"username":"%s","key":"%s"}' "$KAGGLE_USERNAME" "$KAGGLE_KEY" > "$HOME/.kaggle/kaggle.json"
           chmod 600 "$HOME/.kaggle/kaggle.json"
           python - <<'PY'
-          import json, shutil
+          import re, shutil
           from pathlib import Path
           import sys
           sys.path.insert(0, "scripts")
           import studio_pipeline as sp
 
           state = sp.load_json(sp.PENDING, {}) or {}
-          expected_id = "20261031_115742"
-          if state.get("job_id") != expected_id or state.get("status") != "finalize_failed":
+          allowed_pending_statuses = {"gpu_failed", "finalize_failed", "qa_rejected"}
+          prior_status = str(state.get("status", "")).strip()
+          if prior_status not in allowed_pending_statuses:
               raise SystemExit(
-                  "Refusing to archive unexpected pending job: "
-                  f"id={state.get('job_id')}, status={state.get('status')}"
+                  "Refusing to archive a non-terminal or unexpected pending job: "
+                  f"id={state.get('job_id')}, status={prior_status or 'missing'}"
               )
+          job_id = str(state.get("job_id", "")).strip()
+          if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", job_id):
+              raise SystemExit("Pending job id is missing or unsafe; refusing to archive or dispatch.")
+          manifest = state.get("manifest")
+          if not isinstance(manifest, dict) or manifest.get("job_id") != job_id or not manifest.get("reels"):
+              raise SystemExit("Pending manifest is incomplete or does not match the job id; refusing to start a fresh GPU job.")
+          reels = state.get("reels") if isinstance(state.get("reels"), list) else []
+          if any(reel.get("delivery_status") == "delivered" for reel in reels if isinstance(reel, dict)):
+              raise SystemExit("A Reel from the pending job was already delivered; refusing to archive/re-dispatch the manifest.")
           kernel_id = str(state.get("kaggle_kernel_id", "")).strip()
           if not kernel_id:
-              raise SystemExit("Old pending job has no Kaggle kernel id; refusing to start a second GPU job.")
+              raise SystemExit("Pending job has no Kaggle kernel id; refusing to start a second GPU job.")
           status, raw = sp.kaggle_status(kernel_id)
-          print(f"Old Kaggle kernel status: {status}")
+          print(f"Current failed Kaggle kernel status: {status}")
           if status in {"RUNNING", "QUEUED", "COMPILING", "CREATED", "UNKNOWN"}:
               raise SystemExit(
-                  "Old Kaggle kernel is not confirmed terminal. The official Kaggle CLI has no "
-                  "kernel-stop command, so this launcher will not fake a cancellation or start a duplicate. "
-                  "Stop the active session in Kaggle UI, then rerun the one-shot launch. "
-                  + raw[-1000:]
+                  "The previous Kaggle kernel is not confirmed terminal. The official Kaggle CLI has no "
+                  "kernel-stop command, so no duplicate GPU job will be started. Stop the active session "
+                  "in Kaggle UI, then rerun the one-shot launch. " + raw[-1000:]
               )
           if status not in {"COMPLETE", "ERROR", "CANCELLED"}:
               raise SystemExit("Unrecognized Kaggle terminal state; refusing to launch: " + status)
           archive_dir = Path("data/archive")
           archive_dir.mkdir(parents=True, exist_ok=True)
-          archive_path = archive_dir / f"pending_gpu_job_{expected_id}.json"
+          archive_path = archive_dir / f"pending_gpu_job_{job_id}.json"
           if archive_path.exists():
               raise SystemExit(f"Archive already exists; refusing to overwrite: {archive_path}")
           shutil.copy2(sp.PENDING, archive_path)
           state["status"] = "archived_abandoned"
           state["archived_at_ist"] = sp.datetime.now(sp.TZ).isoformat(timespec="seconds")
-          state["archived_reason"] = "Owner requested a fresh Laddu Chori Reel; previous finalization failed its scene-timing QA gate."
+          state["archived_reason"] = (
+              f"Owner-authorized fresh one-Reel attempt after prior terminal {prior_status}; "
+              "the failed GPU imagery and assets are not reused."
+          )
+          state["archived_job_status"] = prior_status
           state["remote_terminal_status_at_archive"] = status
           sp.write_json(sp.PENDING, state)
-          print(f"Archived old job without deleting its evidence: {archive_path}")
+          print(f"Archived terminal failed job {job_id} without deleting evidence: {archive_path}; Kaggle={status}")
           PY
 
       - name: Run one fresh owner-directed Reel through the free GPU pipeline
