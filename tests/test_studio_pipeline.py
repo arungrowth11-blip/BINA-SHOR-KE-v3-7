@@ -87,25 +87,66 @@ class StudioPipelineTests(unittest.TestCase):
             studio_pipeline.TOOLCHAIN_LOCK = Path(folder) / "toolchain_lock.json"
             observed = {
                 "job_id": "test-job",
-                "comfyui_commit": "comfy-sha-1",
-                "comfyui_gguf_commit": "gguf-sha-1",
-                "model_revisions": {"unet": "unet-sha", "clip": "clip-sha", "vae": "vae-sha"},
+                "comfyui_commit": "a" * 40,
+                "comfyui_gguf_commit": "b" * 40,
+                "model_revisions": {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40},
                 "runtime_packages": {"torch": "2.7.0", "numpy": "2.1.0"},
                 "status": "complete",
             }
             try:
                 locked = studio_pipeline.verify_or_lock_toolchain(observed, "test-job")
                 self.assertEqual(locked["status"], "locked")
-                self.assertEqual(locked["comfyui_commit"], "comfy-sha-1")
+                self.assertEqual(locked["comfyui_commit"], "a" * 40)
                 self.assertEqual(studio_pipeline.verify_or_lock_toolchain(observed, "test-job")["status"], "locked")
                 changed = dict(observed)
-                changed["comfyui_commit"] = "new-sha"
+                changed["comfyui_commit"] = "f" * 40
                 with self.assertRaisesRegex(RuntimeError, "Toolchain drift detected"):
                     studio_pipeline.verify_or_lock_toolchain(changed, "test-job")
                 changed_runtime = dict(observed)
                 changed_runtime['runtime_packages'] = {'torch': '2.8.0', 'numpy': '2.1.0'}
                 with self.assertRaisesRegex(RuntimeError, 'GPU runtime dependency drift detected'):
                     studio_pipeline.verify_or_lock_toolchain(changed_runtime, 'test-job')
+            finally:
+                studio_pipeline.TOOLCHAIN_LOCK = old_path
+
+
+    def test_saved_toolchain_lock_rejects_nested_directory_names_before_dispatch(self):
+        lock = {
+            "status": "locked",
+            "comfyui_commit": "a" * 40,
+            "comfyui_gguf_commit": "b" * 40,
+            "model_revisions": {"unet": "c" * 40, "clip": "text_encoders", "vae": "vae"},
+        }
+        with self.assertRaisesRegex(RuntimeError, "invalid clip model revision"):
+            studio_pipeline.validated_toolchain_lock(lock)
+
+    def test_saved_toolchain_lock_returns_only_valid_immutable_pins(self):
+        lock = {
+            "status": "locked",
+            "comfyui_commit": "a" * 40,
+            "comfyui_gguf_commit": "b" * 40,
+            "model_revisions": {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40},
+            "unrelated": "ignored",
+        }
+        validated = studio_pipeline.validated_toolchain_lock(lock)
+        self.assertEqual(validated["model_revisions"], lock["model_revisions"])
+        self.assertNotIn("unrelated", validated)
+
+    def test_gpu_manifest_cannot_write_non_sha_model_revisions(self):
+        old_path = studio_pipeline.TOOLCHAIN_LOCK
+        with tempfile.TemporaryDirectory() as folder:
+            studio_pipeline.TOOLCHAIN_LOCK = Path(folder) / "toolchain_lock.json"
+            observed = {
+                "comfyui_commit": "a" * 40,
+                "comfyui_gguf_commit": "b" * 40,
+                "model_revisions": {"unet": "c" * 40, "clip": "text_encoders", "vae": "e" * 40},
+                "runtime_packages": {},
+                "status": "complete",
+            }
+            try:
+                with self.assertRaisesRegex(RuntimeError, "invalid immutable Hugging Face model revision for clip"):
+                    studio_pipeline.verify_or_lock_toolchain(observed, "invalid-model-lock")
+                self.assertFalse(studio_pipeline.TOOLCHAIN_LOCK.exists())
             finally:
                 studio_pipeline.TOOLCHAIN_LOCK = old_path
 
