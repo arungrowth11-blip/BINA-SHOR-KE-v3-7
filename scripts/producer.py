@@ -2001,6 +2001,8 @@ def _vision_provider_order() -> list[tuple[str, str, str, str, str, int]]:
             "https://openrouter.ai/api/v1/chat/completions", OPENROUTER_API_KEY, 8,
         ),
     }
+    if OPENROUTER_API_KEY and OPENROUTER_VISION_MODEL != "openrouter/free":
+        raise RuntimeError("OpenRouter paid vision routes are disabled; only openrouter/free is permitted.")
     primary = os.getenv("BSK_VISION_PROVIDER", "groq").strip().lower()
     names = [primary] + [name for name in ("gemini", "groq", "mistral", "cloudflare", "openrouter") if name != primary]
     enabled = {
@@ -2013,7 +2015,7 @@ def _vision_provider_order() -> list[tuple[str, str, str, str, str, int]]:
         ),
         # Cloudflare is used only when the operator explicitly enables its free-only route.
         "cloudflare": bool(CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN),
-        "openrouter": bool(OPENROUTER_API_KEY),
+        "openrouter": bool(OPENROUTER_API_KEY and OPENROUTER_VISION_MODEL == "openrouter/free"),
     }
     return [
         (name, *providers[name])
