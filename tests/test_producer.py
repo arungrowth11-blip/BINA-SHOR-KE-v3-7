@@ -70,18 +70,27 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertEqual(mocked.call_args.args[0], "https://api.groq.com/openai/v1/chat/completions")
         self.assertEqual(mocked.call_args.kwargs["headers"]["Authorization"], "Bearer test-key")
         self.assertEqual(mocked.call_args.kwargs["json"]["model"], producer.GROQ_TEXT_MODEL)
-        self.assertEqual(mocked.call_args.kwargs["json"]["max_completion_tokens"], 2600)
+        self.assertEqual(mocked.call_args.kwargs["json"]["max_completion_tokens"], 4096)
+        self.assertEqual(mocked.call_args.kwargs["json"]["response_format"], {"type": "json_object"})
 
     def test_mistral_free_mode_uses_chat_completions_endpoint(self):
         response = Mock()
         response.status_code = 200
         response.json.return_value = {"choices": [{"message": {"content": '{"ok": true}'}}]}
-        with patch.object(producer, "MISTRAL_API_KEY", "test-mistral-key"), patch.object(producer.requests, "post", return_value=response) as mocked:
+        with patch.object(producer, "MISTRAL_API_KEY", "test-mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", True), patch.object(producer.requests, "post", return_value=response) as mocked:
             result = producer.mistral_json("system", "make json")
         self.assertTrue(result["ok"])
         self.assertEqual(mocked.call_args.args[0], "https://api.mistral.ai/v1/chat/completions")
         self.assertEqual(mocked.call_args.kwargs["headers"]["Authorization"], "Bearer test-mistral-key")
         self.assertEqual(mocked.call_args.kwargs["json"]["model"], "ministral-8b-latest")
+
+    def test_mistral_requires_explicit_free_only_attestation(self):
+        with patch.object(producer, "MISTRAL_API_KEY", "test-mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", False), patch.object(producer.requests, "post") as mocked:
+            with self.assertRaisesRegex(RuntimeError, "disabled unless BSK_MISTRAL_FREE_ONLY"):
+                producer.mistral_json("system", "make json")
+        mocked.assert_not_called()
+        with patch.object(producer, "MISTRAL_API_KEY", "test-mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", False):
+            self.assertNotIn("mistral", [name for name, _ in producer._text_provider_order()])
 
     def test_cloudflare_is_disabled_without_explicit_free_only_flag(self):
         with patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "CF_ACCOUNT_ID", "account"), patch.object(producer, "CF_API_TOKEN", "token"), patch.object(producer.requests, "post") as mocked:
@@ -145,10 +154,16 @@ class FactoryLogicTests(unittest.TestCase):
         groq.assert_called_once()
 
     def test_text_router_falls_back_to_mistral_after_groq_failure(self):
-        with patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "MISTRAL_API_KEY", "mistral-key"), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "gemini_json", side_effect=RuntimeError("429 quota")), patch.object(producer, "groq_json", side_effect=RuntimeError("429 rate limit")), patch.object(producer, "mistral_json", return_value={"writer": "mistral"}) as mistral:
+        with patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "MISTRAL_API_KEY", "mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", True), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "gemini_json", side_effect=RuntimeError("429 quota")), patch.object(producer, "groq_json", side_effect=RuntimeError("429 rate limit")), patch.object(producer, "mistral_json", return_value={"writer": "mistral"}) as mistral:
             result = producer.text_json("system", "prompt")
         self.assertEqual(result["writer"], "mistral")
         mistral.assert_called_once()
+
+    def test_text_router_never_calls_unattested_mistral_key(self):
+        with patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "MISTRAL_API_KEY", "mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", False), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "gemini_json", side_effect=RuntimeError("timeout")), patch.object(producer, "groq_json", side_effect=RuntimeError("429 rate limit")), patch.object(producer, "mistral_json") as mistral:
+            with self.assertRaisesRegex(RuntimeError, "All configured free text providers failed"):
+                producer.text_json("system", "prompt")
+        mistral.assert_not_called()
 
     def test_independent_review_prefers_groq_before_gemini(self):
         with patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "groq_json", return_value={"critic": "groq"}) as groq, patch.object(producer, "gemini_json") as gemini:
@@ -158,7 +173,7 @@ class FactoryLogicTests(unittest.TestCase):
         gemini.assert_not_called()
 
     def test_independent_review_avoids_the_provider_that_wrote_the_draft(self):
-        with patch.object(producer, "_LAST_TEXT_PROVIDER_USED", "groq"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "MISTRAL_API_KEY", "mistral-key"), patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "mistral_json", return_value={"critic": "mistral"}) as mistral, patch.object(producer, "groq_json") as groq:
+        with patch.object(producer, "_LAST_TEXT_PROVIDER_USED", "groq"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "MISTRAL_API_KEY", "mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", True), patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "mistral_json", return_value={"critic": "mistral"}) as mistral, patch.object(producer, "groq_json") as groq:
             result = producer.independent_review_json("system", "prompt")
         self.assertEqual(result["critic"], "mistral")
         mistral.assert_called_once()
