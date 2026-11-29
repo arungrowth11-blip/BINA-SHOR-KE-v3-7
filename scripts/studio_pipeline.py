@@ -260,7 +260,9 @@ def plan_week(reel_count: int = 3) -> int:
         } for r in planned],
     }
     write_json(PENDING, {
-        'job_id': job_id, 'created_at_ist': manifest['created_at_ist'], 'status': 'dispatching',
+        'job_id': job_id, 'created_at_ist': manifest['created_at_ist'],
+        'requested_at_ist': os.getenv('BSK_LAUNCH_STARTED_AT_IST', '').strip() or manifest['created_at_ist'],
+        'status': 'dispatching',
         'kaggle_kernel_id': kaggle_kernel_id(), 'manifest': manifest, 'reels': planned,
         'policy': {'paid_fallback': False, 'auto_facebook_publish': False, 'max_reels': reel_count},
     })
