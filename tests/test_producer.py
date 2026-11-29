@@ -130,13 +130,15 @@ class FactoryLogicTests(unittest.TestCase):
 
     def test_independent_review_retries_after_short_groq_rate_limit_hint(self):
         error = RuntimeError("Groq HTTP 429: Please try again in 1.4775s.")
-        with patch.object(producer, "GEMINI_API_KEY", ""), \\
-             patch.object(producer, "GROQ_API_KEY", "groq-key"), \\
-             patch.object(producer, "MISTRAL_API_KEY", ""), \\
-             patch.object(producer, "CF_WORKERS_AI_ENABLED", False), \\
-             patch.object(producer, "groq_json", side_effect=[error, {"critic": "groq"}]) as groq, \\
-             patch.object(producer.time, "monotonic", side_effect=[100.0, 100.0, 102.0]), \\
-             patch.object(producer.time, "sleep") as sleep:
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "groq_json", side_effect=[error, {"critic": "groq"}]) as groq,
+            patch.object(producer.time, "monotonic", side_effect=[100.0, 100.0, 102.0]),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
             result = producer.independent_review_json("system", "prompt")
         self.assertEqual(result["critic"], "groq")
         self.assertEqual(groq.call_count, 2)
@@ -145,13 +147,15 @@ class FactoryLogicTests(unittest.TestCase):
 
     def test_independent_review_does_not_wait_for_long_quota_reset(self):
         error = RuntimeError("Groq HTTP 429: Please try again in 120s.")
-        with patch.object(producer, "GEMINI_API_KEY", ""), \\
-             patch.object(producer, "GROQ_API_KEY", "groq-key"), \\
-             patch.object(producer, "MISTRAL_API_KEY", ""), \\
-             patch.object(producer, "CF_WORKERS_AI_ENABLED", False), \\
-             patch.object(producer, "groq_json", side_effect=error) as groq, \\
-             patch.object(producer.time, "monotonic", side_effect=[100.0, 100.0]), \\
-             patch.object(producer.time, "sleep") as sleep:
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "groq_json", side_effect=error) as groq,
+            patch.object(producer.time, "monotonic", side_effect=[100.0, 100.0]),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
             with self.assertRaisesRegex(RuntimeError, "No configured free provider"):
                 producer.independent_review_json("system", "prompt")
         groq.assert_called_once()
