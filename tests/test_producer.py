@@ -191,6 +191,12 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertEqual(payload["response_format"], {"type": "json_object"})
         self.assertFalse(payload["stream"])
 
+    def test_openrouter_rejects_any_paid_text_model_id(self):
+        with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), \
+             patch.object(producer, "OPENROUTER_TEXT_MODEL", "provider/paid-model"):
+            with self.assertRaisesRegex(RuntimeError, "only openrouter/free is permitted"):
+                producer.openrouter_json("system", "prompt")
+
     def test_openrouter_is_disabled_without_a_key(self):
         with patch.object(producer, "OPENROUTER_API_KEY", ""), patch.object(producer.requests, "post") as mocked:
             with self.assertRaisesRegex(RuntimeError, "OPENROUTER_API_KEY is absent"):
@@ -370,6 +376,12 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertEqual(router.call_args.args[0], "OpenRouter Free Router")
         self.assertEqual(router.call_args.args[1], "https://openrouter.ai/api/v1/chat/completions")
         self.assertEqual(router.call_args.args[2], "openrouter-key")
+
+    def test_openrouter_vision_route_rejects_any_paid_model_id(self):
+        with patch.object(producer, "OPENROUTER_API_KEY", "openrouter-key"), \
+             patch.object(producer, "OPENROUTER_VISION_MODEL", "provider/paid-vision"):
+            with self.assertRaisesRegex(RuntimeError, "only openrouter/free is permitted"):
+                producer._vision_provider_order()
 
     def test_mistral_vision_request_uses_base64_image_and_json_mode(self):
         response = Mock()
