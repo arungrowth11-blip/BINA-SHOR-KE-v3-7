@@ -56,6 +56,8 @@ CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "").strip()
 CF_API_TOKEN = os.getenv("CF_API_TOKEN", "").strip()
 CF_WORKERS_AI_ENABLED = os.getenv("CF_WORKERS_AI_FREE_ONLY", "").strip().upper() == "YES"
 CF_TEXT_MODEL = os.getenv("CF_TEXT_MODEL", "@cf/meta/llama-3.1-8b-instruct").strip()
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
+OPENROUTER_TEXT_MODEL = os.getenv("OPENROUTER_TEXT_MODEL", "openrouter/free").strip() or "openrouter/free"
 PEXELS_API_KEY = os.getenv("PEXELS_API_KEY", "").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.8-flash")
@@ -64,6 +66,7 @@ GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-lite-tts")
 GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
 MISTRAL_VISION_MODEL = os.getenv("MISTRAL_VISION_MODEL", "ministral-8b-2512").strip()
 CF_VISION_MODEL = os.getenv("CF_VISION_MODEL", "@cf/qwen/qwen3.8-27b").strip()
+OPENROUTER_VISION_MODEL = os.getenv("OPENROUTER_VISION_MODEL", "openrouter/free").strip() or "openrouter/free"
 VISION_REQUIRED_SCORE_KEYS = (
     "text_legibility", "devanagari_rendering", "anatomy_integrity",
     "story_visual_match", "safe_composition", "visual_quality",
@@ -395,6 +398,37 @@ def cloudflare_json(system: str, user_prompt: str, temperature: float = 0.8, tim
     return extract_json(content)
 
 
+def openrouter_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
+    """Last-resort OpenRouter free-model router; explicit model ID prevents paid routing."""
+    if not OPENROUTER_API_KEY:
+        raise RuntimeError("OpenRouter is not configured (OPENROUTER_API_KEY is absent).")
+    payload = {
+        "model": OPENROUTER_TEXT_MODEL,
+        "messages": [
+            {"role": "system", "content": system + "\\nReturn valid JSON only; do not wrap it in Markdown."},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": temperature,
+        "max_tokens": 8000,
+        "response_format": {"type": "json_object"},
+        "stream": False,
+    }
+    response = requests.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://github.com/arungrowth11-blip/BINA-SHOR-KE-v3-7",
+            "X-Title": "BINA SHOR KE",
+        },
+        json=payload,
+        timeout=timeout,
+    )
+    if response.status_code >= 400:
+        raise ProviderHTTPError("OpenRouter", response)
+    return _openai_json_completion(response.json(), "OpenRouter", 8000)
+
+
 def _provider_failure_cooldown(name: str, exc: Exception) -> None:
     message = str(exc).lower()
     response = getattr(exc, "response", None)
@@ -440,19 +474,20 @@ def _provider_available(name: str) -> bool:
 
 
 def _text_provider_order(prefer_independent: bool = False) -> list[tuple[str, Any]]:
-    providers: dict[str, Any] = {"gemini": gemini_json, "groq": groq_json, "mistral": mistral_json, "cloudflare": cloudflare_json}
+    providers: dict[str, Any] = {"gemini": gemini_json, "groq": groq_json, "mistral": mistral_json, "cloudflare": cloudflare_json, "openrouter": openrouter_json}
     if prefer_independent:
-        names = ["groq", "mistral", "cloudflare", "gemini"]
+        names = ["groq", "mistral", "cloudflare", "openrouter", "gemini"]
     else:
         primary = os.getenv("BSK_TEXT_PROVIDER", "gemini").strip().lower()
         if primary not in providers:
             primary = "gemini"
-        names = [primary] + [name for name in ("gemini", "groq", "mistral", "cloudflare") if name != primary]
+        names = [primary] + [name for name in ("gemini", "groq", "mistral", "cloudflare", "openrouter") if name != primary]
     enabled = {
         "gemini": bool(GEMINI_API_KEY),
         "groq": bool(GROQ_API_KEY),
         "mistral": bool(MISTRAL_API_KEY and _mistral_free_only_enabled()),
         "cloudflare": bool(CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN),
+        "openrouter": bool(OPENROUTER_API_KEY),
     }
     return [(name, providers[name]) for name in names if enabled[name] and _provider_available(name)]
 
@@ -1957,9 +1992,13 @@ def _vision_provider_order() -> list[tuple[str, str, str, str, str, int]]:
             f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/v1/chat/completions",
             CF_API_TOKEN, 8,
         ),
+        "openrouter": (
+            "OpenRouter Free Router", OPENROUTER_VISION_MODEL,
+            "https://openrouter.ai/api/v1/chat/completions", OPENROUTER_API_KEY, 8,
+        ),
     }
     primary = os.getenv("BSK_VISION_PROVIDER", "groq").strip().lower()
-    names = [primary] + [name for name in ("gemini", "groq", "mistral", "cloudflare") if name != primary]
+    names = [primary] + [name for name in ("gemini", "groq", "mistral", "cloudflare", "openrouter") if name != primary]
     enabled = {
         "gemini": bool(GEMINI_API_KEY),
         "groq": bool(GROQ_API_KEY),
@@ -1970,6 +2009,7 @@ def _vision_provider_order() -> list[tuple[str, str, str, str, str, int]]:
         ),
         # Cloudflare is used only when the operator explicitly enables its free-only route.
         "cloudflare": bool(CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN),
+        "openrouter": bool(OPENROUTER_API_KEY),
     }
     return [
         (name, *providers[name])
