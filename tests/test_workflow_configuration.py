@@ -17,6 +17,10 @@ class WorkflowConfigTests(unittest.TestCase):
             self.assertIn("GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}", body)
             self.assertIn("MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}", body)
             self.assertIn('CF_TEXT_MODEL: "@cf/meta/llama-3.1-8b-instruct"', body)
+        for name in ("weekly-factory.yml", "launch-laddu-reel.yml"):
+            body = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}", body)
+            self.assertIn('BSK_OPENROUTER_FREE_ONLY: "true"', body)
 
 
     def test_gpu_workflow_has_guarded_same_reel_retry_action(self):
