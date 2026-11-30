@@ -1341,13 +1341,22 @@ def character_error_rate(reference: str, hypothesis: str) -> float:
 
 
 def audio_transcript_qa(audio_paths: list[Path], expected_lines: list[str], reel_dir: Path) -> dict[str, Any]:
-    """Run local Whisper ASR on dry voice audio; this is advisory, not an auto-publish gate."""
+    """Transcribe each dry Hindi voice beat independently; incomplete/mismatched speech blocks delivery."""
     global _ASR_MODEL
     report_path = reel_dir / "audio_qa_report.json"
-    if not audio_paths or len(audio_paths) != len(expected_lines):
-        return {"status": "not_completed", "reason": "Narration audio/text inputs were incomplete.", "human_review_required": True}
+
+    def save_report(report: dict[str, Any]) -> dict[str, Any]:
+        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        return report
+
+    if not audio_paths or len(audio_paths) != len(expected_lines) or len(audio_paths) != 6:
+        return save_report({
+            "status": "not_completed",
+            "reason": "Expected exactly six narration WAVs and six matching Hindi lines.",
+            "human_review_required": True,
+        })
+
     voice_only = reel_dir / "voice_only.wav"
-    # Every beat WAV is 24 kHz mono PCM, so concat without re-encoding each segment.
     inputs = []
     for path in audio_paths:
         inputs.extend(["-i", str(path)])
@@ -1361,42 +1370,190 @@ def audio_transcript_qa(audio_paths: list[Path], expected_lines: list[str], reel
         if not voice_only.exists() or voice_only.stat().st_size < 4000:
             raise RuntimeError("Could not build the dry voice-only narration track.")
         if os.getenv("BSK_ASR_QA", "1").strip().lower() not in {"1", "true", "yes"}:
-            return {"status": "disabled", "human_review_required": True}
+            return save_report({"status": "disabled", "human_review_required": True})
         try:
             from faster_whisper import WhisperModel
         except Exception as exc:
-            return {"status": "not_available", "reason": f"faster-whisper is not installed: {exc}", "human_review_required": True}
+            return save_report({
+                "status": "not_available",
+                "reason": f"faster-whisper is not installed: {exc}",
+                "human_review_required": True,
+            })
         if _ASR_MODEL is None:
             model_name = os.getenv("BSK_ASR_MODEL", "large-v3-turbo").strip() or "large-v3-turbo"
             cache_dir = Path(os.getenv("BSK_ASR_CACHE_DIR", str(Path.home() / ".cache" / "huggingface" / "hub")))
             cache_dir.mkdir(parents=True, exist_ok=True)
             _ASR_MODEL = WhisperModel(model_name, device="cpu", compute_type="int8", download_root=str(cache_dir))
-        segments, info = _ASR_MODEL.transcribe(
-            str(voice_only), language="hi", beam_size=3, vad_filter=True,
-            condition_on_previous_text=False,
-        )
-        transcript = " ".join(segment.text.strip() for segment in segments).strip()
+
+        per_beat = []
+        transcripts = []
+        language_probabilities = []
+        detected_languages = []
+        for index, (audio_path, expected_line) in enumerate(zip(audio_paths, expected_lines), start=1):
+            segments, info = _ASR_MODEL.transcribe(
+                str(audio_path), language="hi", beam_size=5, vad_filter=False,
+                condition_on_previous_text=False,
+            )
+            transcript_line = " ".join(segment.text.strip() for segment in segments).strip()
+            line_cer = character_error_rate(str(expected_line), transcript_line)
+            probability = float(getattr(info, "language_probability", 0.0) or 0.0)
+            detected_language = str(getattr(info, "language", "unknown") or "unknown")
+            per_beat.append({
+                "beat": index,
+                "expected": str(expected_line),
+                "transcript": transcript_line,
+                "character_error_rate": line_cer,
+                "language": detected_language,
+                "language_probability": round(probability, 3),
+                "passed": bool(transcript_line) and line_cer <= 0.25 and detected_language == "hi" and probability >= 0.70,
+            })
+            transcripts.append(transcript_line)
+            language_probabilities.append(probability)
+            detected_languages.append(detected_language)
+
+        transcript = " ".join(transcripts).strip()
         cer = character_error_rate(expected, transcript)
-        language_probability = float(getattr(info, "language_probability", 0.0) or 0.0)
-        status = "likely_match" if cer <= 0.18 and language_probability >= 0.70 else "review_required"
+        language_probability = round(sum(language_probabilities) / len(language_probabilities), 3)
+        all_beats_present = all(item["passed"] for item in per_beat)
+        status = "likely_match" if (
+            cer <= 0.18 and language_probability >= 0.70
+            and all_beats_present and all(language == "hi" for language in detected_languages)
+        ) else "review_required"
         report = {
-            "status": status, "model": os.getenv("BSK_ASR_MODEL", "large-v3-turbo"),
-            "engine": "faster-whisper CPU int8", "language": getattr(info, "language", "unknown"),
-            "language_probability": round(language_probability, 3),
-            "character_error_rate": cer, "expected_characters": len(normalize_transcript_for_comparison(expected)),
+            "status": status,
+            "model": os.getenv("BSK_ASR_MODEL", "large-v3-turbo"),
+            "engine": "faster-whisper CPU int8, independently transcribed six beats",
+            "language": "hi" if all(language == "hi" for language in detected_languages) else "mixed_or_unknown",
+            "language_probability": language_probability,
+            "character_error_rate": cer,
+            "expected_characters": len(normalize_transcript_for_comparison(expected)),
             "transcribed_characters": len(normalize_transcript_for_comparison(transcript)),
-            "transcript": transcript, "human_review_required": True,
-            "threshold_note": "CER <= 0.18 is only a likely transcript match, not proof of correct pronunciation or voice quality. Threshold is conservative and must be calibrated on real Hindi clips.",
+            "per_beat": per_beat,
+            "transcript": transcript,
+            "human_review_required": True,
+            "threshold_note": "All six lines must be detected; overall CER <= 0.18, per-beat CER <= 0.25, and Hindi probability >= 0.70. This checks transcript coverage, not voice naturalness or lip-sync; owner listening remains required.",
         }
         (reel_dir / "asr_transcript.txt").write_text(transcript + "\n", encoding="utf-8")
-        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        return report
+        return save_report(report)
     except Exception as exc:
-        report = {"status": "not_completed", "reason": str(exc)[:700], "human_review_required": True}
+        report = {
+            "status": "not_completed",
+            "reason": str(exc)[:700],
+            "human_review_required": True,
+        }
+        log(f"Local narration ASR QA did not complete; strict delivery gate remains closed: {exc}")
+        return save_report(report)
+
+
+def _ocr_tokens(text_value: str) -> list[str]:
+    value = unicodedata.normalize("NFC", str(text_value or ""))
+    tokens = []
+    for raw in value.split():
+        token = "".join(ch for ch in raw if ch.isalnum())
+        if len(token) >= 2:
+            tokens.append(token)
+    return tokens
+
+
+def _ocr_token_recall(expected_text: str, observed_text: str) -> float:
+    expected_tokens = _ocr_tokens(expected_text)
+    observed_tokens = _ocr_tokens(observed_text)
+    if not expected_tokens or not observed_tokens:
+        return 0.0
+    matched = 0
+    for expected_token in expected_tokens:
+        if any(
+            expected_token == observed_token
+            or difflib.SequenceMatcher(None, expected_token, observed_token).ratio() >= 0.72
+            for observed_token in observed_tokens
+        ):
+            matched += 1
+    return round(matched / len(expected_tokens), 3)
+
+
+def ocr_qa(frame_paths: list[Path], beats: list[dict[str, Any]], reel_dir: Path) -> dict[str, Any]:
+    """Run local Hindi/English OCR on two sampled frames per beat and compare expected captions."""
+    report_path = reel_dir / "ocr_qa_report.json"
+
+    def save_report(report: dict[str, Any]) -> dict[str, Any]:
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        log(f"Local narration ASR QA did not complete; it will not block the Reel: {exc}")
         return report
 
+    if not shutil.which("tesseract"):
+        return save_report({
+            "status": "not_completed",
+            "reason": "Tesseract OCR is not installed.",
+            "human_review_required": True,
+        })
+    if len(beats) != 6 or len(frame_paths) < len(beats) * 2:
+        return save_report({
+            "status": "not_completed",
+            "reason": "OCR requires two sampled frames for each of the six story beats.",
+            "human_review_required": True,
+        })
+
+    ordered_frames = sorted(
+        frame_paths,
+        key=lambda path: int(re.search(r"frame_(\d+)", Path(path).name).group(1))
+        if re.search(r"frame_(\d+)", Path(path).name) else 10**9,
+    )
+    per_beat = []
+    try:
+        for index, beat in enumerate(beats):
+            pair = ordered_frames[index * 2:index * 2 + 2]
+            expected_candidates = [
+                str(beat.get("screen_text", "")).strip(),
+                str(beat.get("overlay_text", "")).strip(),
+            ]
+            expected_candidates = [value for value in expected_candidates if value]
+            frame_results = []
+            best_coverage = 0.0
+            best_frame = None
+            for frame_path in pair:
+                result = subprocess.run(
+                    ["tesseract", str(frame_path), "stdout", "-l", "hin+eng", "--psm", "6"],
+                    text=True, capture_output=True, timeout=45,
+                )
+                if result.returncode != 0:
+                    raise RuntimeError(f"Tesseract failed on {Path(frame_path).name}: {(result.stderr or '')[-500:]}")
+                observed = (result.stdout or "").strip()
+                coverage = max(
+                    (_ocr_token_recall(candidate, observed) for candidate in expected_candidates),
+                    default=0.0,
+                )
+                frame_results.append({
+                    "frame": Path(frame_path).name,
+                    "ocr_text": observed[:1200],
+                    "best_expected_caption_coverage": coverage,
+                })
+                if coverage > best_coverage:
+                    best_coverage = coverage
+                    best_frame = Path(frame_path).name
+            passed = best_coverage >= 0.40
+            per_beat.append({
+                "beat": index + 1,
+                "best_frame": best_frame,
+                "best_expected_caption_coverage": round(best_coverage, 3),
+                "passed": passed,
+                "frames": frame_results,
+            })
+        failed_beats = [item["beat"] for item in per_beat if not item["passed"]]
+        return save_report({
+            "status": "passed" if not failed_beats else "failed",
+            "engine": "Tesseract OCR hin+eng, page segmentation mode 6",
+            "sampled_frames": len(ordered_frames),
+            "required_caption_coverage_per_beat": 0.40,
+            "failed_beats": failed_beats,
+            "per_beat": per_beat,
+            "human_review_required": True,
+            "threshold_note": "At least one of two sampled frames per beat must recover >=40% of the expected screen/overlay caption tokens. Gemini visual QA separately checks glyph quality, clipping, contrast and safe margins.",
+        })
+    except Exception as exc:
+        return save_report({
+            "status": "not_completed",
+            "reason": str(exc)[:700],
+            "human_review_required": True,
+        })
 
 def motion_diagnostics(video_path: Path) -> dict[str, Any]:
     """Full-duration FFmpeg scan for black intervals and unusually long frozen sections."""
@@ -1454,14 +1611,31 @@ def visual_qa(video_path: Path, reel_dir: Path, duration: float, segment_duratio
         return {"status": "not_completed", "reason": "Could not extract enough frames for automated visual QA.", "human_review_required": True}
     try:
         result = gemini_json_with_images(
-            "You are a visual quality-control editor for a premium Hindi vertical Reel. Evaluate only the supplied rendered frames; do not infer unseen frames. Return JSON only.",
-            "These images are ordered samples from each beat of a 9:16 Hindi Reel. Inspect EVERY supplied frame for malformed faces/hands, duplicated limbs, broken object geometry, visual mismatch to the narration, poor composition, subtitle glyph errors, clipping, contrast and UI-safe margins. Do not infer movement or anything between sampled frames. Return JSON: {\"scores\":{\"text_legibility\":1,\"devanagari_rendering\":1,\"anatomy_integrity\":1,\"story_visual_match\":1,\"safe_composition\":1,\"visual_quality\":1},\"critical_issue\":false,\"notes\":[\"short note\"],\"confidence\":\"low|medium|high\"}. Scores 1-5. Do not automatically reject subjective taste; set critical_issue=true only for obvious malformed anatomy, severe visual mismatch, broken text or clipping.",
+            "You are a strict visual qualification reviewer for a premium Hindi vertical Reel. Evaluate only the supplied rendered frames; do not infer unseen frames. Return JSON only.",
+            "These images are ordered samples from each beat of a 9:16 Hindi Reel. Inspect EVERY frame for malformed faces/hands, duplicated limbs, broken object geometry, narration mismatch, composition, subtitle glyph errors, clipping, contrast and UI-safe margins. Also score the requested visual brief: the target is a visibly stylized-realistic, volumetric 3D animated family-comedy film, NOT live-action photorealism, not a photo slideshow and not parallax. All four recurring characters must read unmistakably as adults; Sonu must look like a grown 31-year-old man, not a child or teenager. Check face identity, body proportions, hair and wardrobe continuity across the supplied scenes. Do not infer movement between frames or claim lip-sync from still frames. Return JSON exactly with scores 1-5 for all nine dimensions: {\"scores\":{\"text_legibility\":1,\"devanagari_rendering\":1,\"anatomy_integrity\":1,\"story_visual_match\":1,\"safe_composition\":1,\"visual_quality\":1,\"style_compliance\":1,\"adult_cast_compliance\":1,\"identity_continuity\":1},\"critical_issue\":false,\"notes\":[\"short note\"],\"confidence\":\"low|medium|high\"}. Missing score dimensions are not a pass. Set critical_issue=true for an obvious brief violation, childlike/minor appearance, major identity/wardrobe discontinuity, malformed anatomy, severe story mismatch, broken text or clipping.",
             frame_paths,
         )
-        scores = result.get("scores", {}) if isinstance(result, dict) else {}
-        numeric = [float(v) for v in scores.values() if isinstance(v, (int, float))]
-        result["average_score"] = round(sum(numeric) / len(numeric), 2) if numeric else None
-        result["status"] = "warning" if result.get("critical_issue") or (numeric and min(numeric) <= 2) else "reviewed"
+        if not isinstance(result, dict):
+            return {"status": "not_completed", "reason": "Visual QA returned a non-object response.", "human_review_required": True}
+        scores = result.get("scores", {}) if isinstance(result.get("scores"), dict) else {}
+        required_scores = (
+            "text_legibility", "devanagari_rendering", "anatomy_integrity",
+            "story_visual_match", "safe_composition", "visual_quality",
+            "style_compliance", "adult_cast_compliance", "identity_continuity",
+        )
+        missing_scores = [
+            key for key in required_scores
+            if not isinstance(scores.get(key), (int, float)) or isinstance(scores.get(key), bool)
+        ]
+        if missing_scores:
+            result["status"] = "not_completed"
+            result["missing_score_dimensions"] = missing_scores
+            result["average_score"] = None
+            result["human_review_required"] = True
+            return result
+        numeric = [float(scores[key]) for key in required_scores]
+        result["average_score"] = round(sum(numeric) / len(numeric), 2)
+        result["status"] = "warning" if result.get("critical_issue") or min(numeric) < 3 else "reviewed"
         result["human_review_required"] = True
         return result
     except Exception as exc:
@@ -1469,11 +1643,17 @@ def visual_qa(video_path: Path, reel_dir: Path, duration: float, segment_duratio
         return {"status": "not_completed", "reason": str(exc)[:500], "human_review_required": True}
 
 def enforce_visual_qa(review: dict[str, Any]) -> None:
-    """Reject obvious visual defects; QA outage remains flagged for manual review."""
-    if review.get("status") == "warning":
+    """Require a complete explicit visual pass; warnings and outages both block delivery."""
+    status = str(review.get("status", "")).strip()
+    if status == "warning" or review.get("critical_issue") is True:
         raise RuntimeError(
             "Rendered-frame QA detected a potentially critical visual defect; "
-            "the Reel was not added to the publish kit. Check QA frames and rerun."
+            "the Reel was not added to the publish kit. Replace rejected imagery with a fresh plan."
+        )
+    if status not in {"reviewed", "PASS"}:
+        raise RuntimeError(
+            "Rendered-frame visual QA did not complete with an explicit pass; "
+            "the Reel was not added to the publish kit. Preserve the GPU output and retry QA only once."
         )
 
 
@@ -2114,10 +2294,37 @@ def render_reel(concept: dict[str, Any], reel_dir: Path, asset_ids: set[str], hi
 
     segment_durations = [probe_duration(path) for path in segment_paths]
     frame_review = visual_qa(video_path, reel_dir, final_duration, segment_durations=segment_durations)
-    frame_review["full_video_motion_diagnostics"] = motion_diagnostics(video_path)
-    # Fail closed for unmistakably broken text/composition. If visual model review is
-    # unavailable, deliver only with an explicit human-review requirement instead.
+    motion_report = motion_diagnostics(video_path)
+    frame_review["full_video_motion_diagnostics"] = motion_report
+    frame_paths = sorted(
+        (reel_dir / "qa_frames").glob("frame_*.jpg"),
+        key=lambda path: int(re.search(r"frame_(\d+)", path.name).group(1)) if re.search(r"frame_(\d+)", path.name) else 10**9,
+    )
+    ocr_report = ocr_qa(frame_paths, concept["beats"], reel_dir)
+    final_sha256 = hashlib.sha256(video_path.read_bytes()).hexdigest()
+    qa_evidence = {
+        "title": concept.get("title"),
+        "visual_qa": frame_review,
+        "motion_qa": motion_report,
+        "ocr_qa": ocr_report,
+        "audio_qa": narration_qa,
+        "final_mp4_sha256": final_sha256,
+        "human_review_required": True,
+    }
+    (reel_dir / "qa_evidence.json").write_text(json.dumps(qa_evidence, ensure_ascii=False, indent=2), encoding="utf-8")
     enforce_visual_qa(frame_review)
+    if motion_report.get("status") == "not_completed":
+        raise RuntimeError("Motion diagnostics did not complete; refusing Telegram delivery.")
+    if motion_report.get("status") != "passed":
+        raise RuntimeError(f"Motion diagnostics failed: status={motion_report.get('status')}; refusing Telegram delivery.")
+    if ocr_report.get("status") == "not_completed":
+        raise RuntimeError("OCR QA did not complete; refusing Telegram delivery.")
+    if ocr_report.get("status") != "passed":
+        raise RuntimeError(f"OCR QA failed: beats={ocr_report.get('failed_beats')}; refusing Telegram delivery.")
+    if narration_qa.get("status") in {"not_completed", "not_available", "disabled"}:
+        raise RuntimeError(f"Audio transcript QA did not complete: status={narration_qa.get('status')}; refusing Telegram delivery.")
+    if narration_qa.get("status") != "likely_match":
+        raise RuntimeError(f"Audio transcript QA failed: CER={narration_qa.get('character_error_rate')}; refusing Telegram delivery.")
     technical = {
         "duration_seconds": round(final_duration, 2),
         "resolution": "1080x1920", "aspect_ratio": "9:16", "frame_rate_target": f"{target_fps} fps" + (" (native Wan cadence)" if require_ai_video else ""),
@@ -2129,13 +2336,20 @@ def render_reel(concept: dict[str, Any], reel_dir: Path, asset_ids: set[str], hi
         "unique_pexels_video_ids_in_reel": len(set(used_assets)),
         "originality_safeguards": concept.get("originality_safeguards", {}),
         "meta_originality_or_monetization_guaranteed": False,
-        "technical_checks_passed": True, "original_sound_bed_mixed": True, "rendered_frame_visual_qa": frame_review,
+        "technical_checks_passed": True,
+        "sha256": final_sha256,
+        "original_sound_bed_mixed": True,
+        "rendered_frame_visual_qa": frame_review,
+        "full_video_motion_diagnostics": motion_report,
+        "ocr_qa": ocr_report,
+        "local_hindi_asr_transcript_qa": narration_qa,
         "audio_timing_adjustments": rhythm_adjustments,
         "manual_review_required": [
-            "Listen once for Hindi pronunciation and pacing.",
+            "Owner must listen once for Hindi naturalness, pronunciation and pacing; ASR is transcript evidence, not voice-quality proof.",
+            "Lip-sync is not claimed unless a separate audio-to-mouth synchronization review is completed.",
             "Check every subtitle on a phone screen before publishing.",
             "Confirm the cover and caption match the intended Page brand.",
-            "Check natural motion, scene continuity, realistic lighting/materials and obvious AI defects. If anything feels visibly synthetic or broken, do not publish; regenerate that scene.",
+            "Check natural motion, scene continuity, 3D style compliance, adult cast continuity, realistic lighting/materials and obvious AI defects. If anything feels visibly synthetic or broken, do not publish; regenerate with a fresh plan.",
             "Evaluate whether the story and editing add meaningful creative value beyond AI-generated footage.",
             "Use Meta's current AI disclosure/label option when required for realistic synthetic media; do not imply a fictional story is a verified real event.",
         ],
