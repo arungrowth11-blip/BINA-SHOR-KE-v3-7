@@ -1,9 +1,6 @@
 name: BINA SHOR KE — model and logic preflight (no GPU)
 
 on:
-  push:
-    branches:
-      - repair/laddu-3d-openrouter-hf-preflight-20261130
   pull_request:
     branches:
       - fix/laddu-cinematic-prompt-floor-20261130
@@ -13,7 +10,7 @@ permissions:
 
 concurrency:
   group: bsk-model-preflight-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   preflight:
