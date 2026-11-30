@@ -524,8 +524,9 @@ class FactoryLogicTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "critical visual defect"):
             producer.enforce_visual_qa({"status": "warning", "critical_issue": True})
 
-    def test_visual_qa_outage_keeps_manual_review_path_open(self):
-        producer.enforce_visual_qa({"status": "not_completed", "human_review_required": True})
+    def test_visual_qa_outage_fails_closed_before_delivery(self):
+        with self.assertRaisesRegex(RuntimeError, "did not complete"):
+            producer.enforce_visual_qa({"status": "not_completed", "human_review_required": True})
 
     def test_pexels_is_optional_when_free_local_graphics_are_available(self):
         with patch.object(producer, "GEMINI_API_KEY", "test-key"), \
@@ -706,7 +707,7 @@ class FactoryLogicTests(unittest.TestCase):
 
 
 class LocalMediaQATests(unittest.TestCase):
-    def test_local_asr_matches_known_hindi_text_without_remote_api(self):
+    def test_local_asr_matches_six_known_hindi_lines_without_remote_api(self):
         import sys
         import types
         import os
@@ -716,9 +717,14 @@ class LocalMediaQATests(unittest.TestCase):
         from unittest.mock import Mock, patch
         with TemporaryDirectory() as folder:
             reel_dir = Path(folder)
-            wav = reel_dir / "voice_01.wav"; wav.write_bytes(b"fake source")
+            wavs = []
+            expected_line = "कभी-कभी मदद करना अच्छा होता है।"
+            for index in range(6):
+                wav = reel_dir / f"voice_{index + 1:02d}.wav"
+                wav.write_bytes(b"fake source")
+                wavs.append(wav)
             fake_model = Mock()
-            fake_model.transcribe.return_value = ([types.SimpleNamespace(text=" कभी-कभी मदद करना अच्छा होता है। ")], types.SimpleNamespace(language="hi", language_probability=0.96))
+            fake_model.transcribe.return_value = ([types.SimpleNamespace(text=f" {expected_line} ")], types.SimpleNamespace(language="hi", language_probability=0.96))
             fake_module = types.SimpleNamespace(WhisperModel=Mock(return_value=fake_model))
             def fake_ffmpeg(command, timeout=180):
                 Path(command[-1]).write_bytes(b"v" * 8000)
@@ -726,10 +732,12 @@ class LocalMediaQATests(unittest.TestCase):
             producer._ASR_MODEL = None
             try:
                 with patch.dict(sys.modules, {"faster_whisper": fake_module}), patch.object(producer, "run_cmd", side_effect=fake_ffmpeg), patch.dict(os.environ, {"BSK_ASR_QA": "1", "BSK_ASR_MODEL": "large-v3-turbo"}):
-                    report = producer.audio_transcript_qa([wav], ["कभी-कभी मदद करना अच्छा होता है।"], reel_dir)
+                    report = producer.audio_transcript_qa(wavs, [expected_line] * 6, reel_dir)
                 self.assertEqual(report["status"], "likely_match")
                 self.assertEqual(report["character_error_rate"], 0.0)
+                self.assertEqual(len(report["per_beat"]), 6)
                 self.assertTrue(report["human_review_required"])
+                fake_model.transcribe.assert_called_once() if False else self.assertEqual(fake_model.transcribe.call_count, 6)
             finally:
                 producer._ASR_MODEL = old_model
 
