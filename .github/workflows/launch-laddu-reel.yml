@@ -27,6 +27,7 @@ jobs:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       BSK_OPENROUTER_FREE_ONLY: "true"
+      BSK_REQUIRE_OPENROUTER_KEY: "true"
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_WORKERS_AI_FREE_ONLY: ${{ secrets.CF_WORKERS_AI_FREE_ONLY }}
@@ -99,6 +100,25 @@ jobs:
           for path in sorted(Path(".github/workflows").glob("*.yml")):
               yaml.safe_load(path.read_text(encoding="utf-8"))
               print(f"YAML OK: {path}")
+          PY
+
+      - name: Pre-dispatch Hugging Face and free-provider preflight
+        shell: bash
+        run: |
+          python scripts/studio_pipeline.py preflight-hf-models
+          python - <<'PY'
+          import os, sys
+          checks = ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "TELEGRAM_BOT_TOKEN", "KAGGLE_USERNAME", "KAGGLE_KEY")
+          for name in checks:
+              print(f"{name}: {'present' if os.getenv(name, '').strip() else 'missing'}")
+          if not os.getenv("OPENROUTER_API_KEY", "").strip():
+              raise SystemExit("OPENROUTER_API_KEY is required; no provider request or GPU dispatch was started.")
+          if os.getenv("BSK_OPENROUTER_FREE_ONLY", "").lower() != "true":
+              raise SystemExit("BSK_OPENROUTER_FREE_ONLY must be true.")
+          if not os.getenv("GEMINI_API_KEY", "").strip():
+              raise SystemExit("GEMINI_API_KEY is required for the configured Hindi TTS path.")
+          if not os.getenv("TELEGRAM_BOT_TOKEN", "").strip():
+              raise SystemExit("TELEGRAM_BOT_TOKEN is required for review-kit delivery.")
           PY
 
       - name: Verify current failed Kaggle job is terminal and archive its evidence
@@ -254,6 +274,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: bsk-laddu-one-reel-${{ github.run_number }}
+          retention-days: 1
           path: |
             data/pending_gpu_job.json
             data/archive/**
