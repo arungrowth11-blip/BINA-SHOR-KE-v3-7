@@ -197,15 +197,22 @@ def restore_checkpoint_dataset(result_manifest: dict):
     print(f'Restored {len(entries)} verified scene checkpoints from private Kaggle dataset {dataset_id}.', flush=True)
 
 
+def safe_error_text(value, limit=5000):
+    text_value = str(value or '')
+    text_value = re.sub(r'(?i)([?&](?:key|api_key|token|access_token|secret|password)=)[^&\\s]+', r'\\1[REDACTED]', text_value)
+    text_value = re.sub(r'(?i)(authorization\\s*[:=]\\s*bearer\\s+)[A-Za-z0-9._~+/-]+', r'\\1[REDACTED]', text_value)
+    return text_value[:limit]
+
+
 def send_failure_file(exc: Exception, result_manifest: dict | None = None):
     OUT.mkdir(parents=True, exist_ok=True)
     if result_manifest is not None:
         try:
             write_checkpoint_manifest(result_manifest, 'partial')
         except Exception as checkpoint_exc:
-            print(f'Checkpoint inventory warning: {checkpoint_exc}', flush=True)
+            print(f'Checkpoint inventory warning: {safe_error_text(checkpoint_exc, 400)}', flush=True)
     write_json(OUT / 'GPU_JOB_ERROR.json', {
-        'status': 'failed', 'error_type': type(exc).__name__, 'error': str(exc)[:5000],
+        'status': 'failed', 'error_type': type(exc).__name__, 'error': safe_error_text(exc),
         'stage': 'kaggle_gpu_render', 'manifest_id': MANIFEST.get('job_id'),
     })
 
@@ -382,8 +389,8 @@ SHOT_COVERAGE = {
         "to the same subject and the next causal action. Do not invent a second person or new event."
     ),
     3: (
-        "DETAIL INSERT: use a close detail of the story-bearing object, practical action or restrained hand gesture "
-        "that adds new information. Do not create readable writing, phone UI or extra props."
+        "DETAIL INSERT: use a close detail of the story-bearing object, practical action or expressive hand gesture "
+        "that adds new information. Keep the hand anatomically sound and visibly moving; do not create readable writing, phone UI or extra props."
     ),
     4: (
         "CONSEQUENCE COVERAGE: show the consequence or changed relationship through a compatible medium-close, "
@@ -391,7 +398,7 @@ SHOT_COVERAGE = {
     ),
     5: (
         "TURNING-POINT COVERAGE: use a tighter reaction or meaningful gesture to make the choice visible; "
-        "keep acting restrained and physically natural, with no exaggerated facial performance."
+        "use expressive but physically coherent 3D facial and body acting, with no rubbery or exaggerated motion."
     ),
     6: (
         "PAYOFF / VISUAL ECHO: compose a deliberate closing image that echoes the opening subject, object or space "
