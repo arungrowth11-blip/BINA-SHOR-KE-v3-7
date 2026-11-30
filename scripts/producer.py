@@ -45,6 +45,10 @@ TZ = ZoneInfo("Asia/Kolkata")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_TEXT_MODEL = os.getenv("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
+# Hard-code the $0 free router; no environment override can select a paid model.
+OPENROUTER_FREE_MODEL = "openrouter/free"
+OPENROUTER_FREE_ONLY = os.getenv("BSK_OPENROUTER_FREE_ONLY", "").strip().upper() in {"1", "TRUE", "YES"}
 MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY", "").strip()
 MISTRAL_TEXT_MODEL = os.getenv("MISTRAL_TEXT_MODEL", "ministral-8b-latest").strip()
 # Mistral is excluded from production routing unless the owner explicitly attests
@@ -235,6 +239,49 @@ def groq_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
 
 
 
+def openrouter_free_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
+    """OpenRouter's fixed $0 Free Models Router; never accepts a paid model override."""
+    if not OPENROUTER_FREE_ONLY:
+        raise RuntimeError("OpenRouter is disabled unless BSK_OPENROUTER_FREE_ONLY explicitly enables the fixed free router.")
+    if not OPENROUTER_API_KEY:
+        raise RuntimeError("OpenRouter Free Router is not configured (OPENROUTER_API_KEY is absent).")
+    payload = {
+        "model": OPENROUTER_FREE_MODEL,
+        "messages": [
+            {"role": "system", "content": system + "\nReturn valid JSON only; do not wrap it in Markdown."},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": temperature,
+        "max_tokens": 4096,
+        "response_format": {"type": "json_object"},
+        "stream": False,
+    }
+    response = requests.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://github.com/arungrowth11-blip/BINA-SHOR-KE-v3-7",
+            "X-Title": "BINA SHOR KE",
+        },
+        json=payload,
+        timeout=timeout,
+    )
+    if response.status_code >= 400:
+        raise RuntimeError(f"OpenRouter Free Router HTTP {response.status_code}: {response.text[:300]}")
+    body = response.json()
+    choices = body.get("choices") or []
+    if not choices:
+        raise RuntimeError(f"OpenRouter Free Router returned no choices: {str(body)[:300]}")
+    choice = choices[0]
+    if choice.get("finish_reason") == "length":
+        raise RuntimeError("OpenRouter Free Router JSON response was truncated at the completion-token limit.")
+    content = (choice.get("message") or {}).get("content", "")
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("OpenRouter Free Router returned an empty message.")
+    return extract_json(content)
+
+
 def mistral_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
     """Mistral route guarded by explicit owner confirmation of Free-only billing."""
     if not MISTRAL_FREE_ONLY:
@@ -355,17 +402,24 @@ def _provider_available(name: str) -> bool:
 
 
 def _text_provider_order(prefer_independent: bool = False) -> list[tuple[str, Any]]:
-    providers: dict[str, Any] = {"gemini": gemini_json, "groq": groq_json, "mistral": mistral_json, "cloudflare": cloudflare_json}
+    providers: dict[str, Any] = {
+        "gemini": gemini_json,
+        "groq": groq_json,
+        "openrouter": openrouter_free_json,
+        "mistral": mistral_json,
+        "cloudflare": cloudflare_json,
+    }
     if prefer_independent:
-        names = ["groq", "mistral", "cloudflare", "gemini"]
+        names = ["groq", "openrouter", "mistral", "cloudflare", "gemini"]
     else:
         primary = os.getenv("BSK_TEXT_PROVIDER", "gemini").strip().lower()
         if primary not in providers:
             primary = "gemini"
-        names = [primary] + [name for name in ("gemini", "groq", "mistral", "cloudflare") if name != primary]
+        names = [primary] + [name for name in ("gemini", "groq", "openrouter", "mistral", "cloudflare") if name != primary]
     enabled = {
         "gemini": bool(GEMINI_API_KEY),
         "groq": bool(GROQ_API_KEY),
+        "openrouter": bool(OPENROUTER_API_KEY and OPENROUTER_FREE_ONLY),
         "mistral": bool(MISTRAL_API_KEY and MISTRAL_FREE_ONLY),
         "cloudflare": bool(CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN),
     }
@@ -377,7 +431,7 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
     global _LAST_TEXT_PROVIDER_USED
     initial_order = _text_provider_order(prefer_independent=False)
     if not initial_order:
-        raise RuntimeError("No text AI provider is configured. Add GEMINI_API_KEY and/or an optional Groq/Mistral key.")
+        raise RuntimeError("No text AI provider is configured. Add Gemini/Groq or an explicitly free-only OpenRouter key; Mistral and Cloudflare remain opt-in.")
 
     failures = []
     max_short_retry_rounds = 2
@@ -468,7 +522,7 @@ def extract_json(text: str) -> dict[str, Any]:
             raise
         result = json.loads(text[start:end + 1])
     if not isinstance(result, dict):
-        raise ValueError("Expected a JSON object from Gemini.")
+        raise ValueError(f"Expected a JSON object from the configured provider; received {type(result).__name__}.")
     return result
 
 
