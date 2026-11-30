@@ -90,6 +90,11 @@ class StudioPipelineTests(unittest.TestCase):
                 "comfyui_commit": "a" * 40,
                 "comfyui_gguf_commit": "b" * 40,
                 "model_revisions": {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40},
+                "model_sources": {
+                    "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+                    "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+                    "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+                },
                 "runtime_packages": {"torch": "2.7.0", "numpy": "2.1.0"},
                 "status": "complete",
             }
@@ -106,6 +111,11 @@ class StudioPipelineTests(unittest.TestCase):
                 changed_runtime['runtime_packages'] = {'torch': '2.8.0', 'numpy': '2.1.0'}
                 with self.assertRaisesRegex(RuntimeError, 'GPU runtime dependency drift detected'):
                     studio_pipeline.verify_or_lock_toolchain(changed_runtime, 'test-job')
+                changed_sources = dict(observed)
+                changed_sources['model_sources'] = dict(observed['model_sources'])
+                changed_sources['model_sources']['clip'] = {'repo_id': 'owner/other-clip', 'filename': 'text_encoders/model.safetensors'}
+                with self.assertRaisesRegex(RuntimeError, 'Model repository/file drift detected for clip'):
+                    studio_pipeline.verify_or_lock_toolchain(changed_sources, 'test-job')
             finally:
                 studio_pipeline.TOOLCHAIN_LOCK = old_path
 
@@ -151,6 +161,11 @@ class StudioPipelineTests(unittest.TestCase):
                 "comfyui_commit": "a" * 40,
                 "comfyui_gguf_commit": "b" * 40,
                 "model_revisions": {"unet": "c" * 40, "clip": "text_encoders", "vae": "e" * 40},
+                "model_sources": {
+                    "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+                    "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+                    "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+                },
                 "runtime_packages": {},
                 "status": "complete",
             }
