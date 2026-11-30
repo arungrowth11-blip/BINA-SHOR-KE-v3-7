@@ -337,7 +337,7 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertIn("must never be omitted", captured["prompt"])
         self.assertIn(style, captured["prompt"])
         self.assertIn("do not turn it into live-action photography", captured["prompt"])
-        self.assertEqual(revised["title"], concept["title"])
+        self.assertEqual(revised["title"], "बीस लड्डुओं का चोर")
 
     def test_concept_validation_rejects_repeated_overlay(self):
         concept = self.sample_concept()
