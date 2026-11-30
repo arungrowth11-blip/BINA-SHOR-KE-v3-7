@@ -465,7 +465,14 @@ def _openrouter_chat_json(
                 failures.append(message)
                 continue
             body = response.json()
-            generation_id, verified_cost, prompt_tokens, completion_tokens = _openrouter_verify_zero_cost(body, response.headers)
+            try:
+                generation_id, verified_cost, prompt_tokens, completion_tokens = _openrouter_verify_zero_cost(body, response.headers)
+            except Exception as cost_exc:
+                _PROVIDER_DISABLED_THIS_RUN.add("openrouter")
+                raise RuntimeError(
+                    "OpenRouter cost verification failed; provider disabled for this process: "
+                    + redact_sensitive_text(cost_exc, 300)
+                ) from cost_exc
             choices = body.get("choices") or []
             if not choices:
                 raise RuntimeError(f"OpenRouter model {model_id} returned no choices.")
@@ -495,7 +502,9 @@ def _openrouter_chat_json(
             return extract_json(content)
         except Exception as exc:
             safe_error = redact_sensitive_text(exc, 350)
-            if "non-zero or invalid billed cost" in str(exc).lower() or "did not expose generation cost" in str(exc).lower():
+            if any(marker in str(exc).lower() for marker in (
+                "non-zero or invalid billed cost", "did not expose generation cost", "cost verification failed"
+            )):
                 _PROVIDER_DISABLED_THIS_RUN.add("openrouter")
                 raise RuntimeError(safe_error) from exc
             failures.append(f"{model_id}: {safe_error}")
