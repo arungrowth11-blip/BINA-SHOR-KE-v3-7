@@ -199,8 +199,8 @@ def restore_checkpoint_dataset(result_manifest: dict):
 
 def safe_error_text(value, limit=5000):
     text_value = str(value or '')
-    text_value = re.sub(r'(?i)([?&](?:key|api_key|token|access_token|secret|password)=)[^&\\s]+', r'\\1[REDACTED]', text_value)
-    text_value = re.sub(r'(?i)(authorization\\s*[:=]\\s*bearer\\s+)[A-Za-z0-9._~+/-]+', r'\\1[REDACTED]', text_value)
+    text_value = re.sub(r'(?i)([?&](?:key|api_key|token|access_token|secret|password)=)[^&\s]+', r'\1[REDACTED]', text_value)
+    text_value = re.sub(r'(?i)(authorization\s*[:=]\s*bearer\s+)[A-Za-z0-9._~+/-]+', r'\1[REDACTED]', text_value)
     return text_value[:limit]
 
 
