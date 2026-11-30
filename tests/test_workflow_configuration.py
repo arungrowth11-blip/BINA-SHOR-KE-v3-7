@@ -126,10 +126,14 @@ class WorkflowConfigTests(unittest.TestCase):
 
     def test_laddu_launch_archives_only_a_verified_terminal_failed_job(self):
         body = (ROOT / ".github" / "workflows" / "launch-laddu-reel.yml").read_text(encoding="utf-8")
-        self.assertIn("branches: [main, repair/wan22-hf-revision-lock-20261130]", body)
+        self.assertIn("branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130, repair/strict-qa-ocr-audio-laddu-20261130]", body)
         self.assertIn("types: [opened]", body)
         self.assertIn("ref: ${{ github.event.pull_request.head.sha || github.sha }}", body)
-        self.assertIn('git push origin "HEAD:${GITHUB_HEAD_REF}"', body)
+        self.assertIn('git fetch origin "$target_branch"', body)
+        self.assertIn('git rebase FETCH_HEAD', body)
+        self.assertIn('git push origin "HEAD:$target_branch"', body)
+        self.assertIn('tesseract-ocr-hin', body)
+        self.assertIn('retry-finalize', body)
         self.assertIn('allowed_pending_statuses = {"gpu_failed", "finalize_failed", "qa_rejected", "archived_abandoned"}', body)
         self.assertIn('if prior_status == "archived_abandoned":', body)
         self.assertIn('Previously archived Kaggle status no longer matches its terminal record', body)
