@@ -2,7 +2,12 @@ name: BINA SHOR KE — Owner-Directed Laddu Reel
 
 on:
   push:
-    branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130]
+    branches: [main, repair/wan22-hf-revision-lock-20261130]
+    paths:
+      - "data/launch_laddu_reel.json"
+  pull_request:
+    types: [opened]
+    branches: [repair/wan22-hf-revision-lock-20261130]
     paths:
       - "data/launch_laddu_reel.json"
 
@@ -43,6 +48,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -253,5 +259,9 @@ jobs:
           git add -A data/pending_gpu_job.json data/archive data/history.json data/telegram_state.json data/performance_log.csv data/toolchain_lock.json data/launch_laddu_reel.json
           if ! git diff --cached --quiet; then
             git commit -m "Archive old Reel and record owner-directed laddu launch [skip ci]"
-            git push
+            if [ -n "${GITHUB_HEAD_REF:-}" ]; then
+              git push origin "HEAD:${GITHUB_HEAD_REF}"
+            else
+              git push
+            fi
           fi
