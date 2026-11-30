@@ -35,7 +35,7 @@
   },
   "locked_at_ist": "2026-10-31T18:26:25+05:30",
   "source_job_id": "20261130_113340",
-  "note": "Immutable model pins were exercised by Kaggle job 20261130_113340; that render completed but was rejected for visual/cast/OCR QA. A metadata+resolve URL preflight now runs before any future GPU dispatch. Model files and repository identities are locked separately from their commit SHAs.",
+  "note": "The immutable UNET, CLIP/text-encoder and VAE pins were checked by CPU-only Hugging Face metadata and exact-file URL preflight at 2026-11-30 16:14:02 IST; all three passed without downloading weights. Kaggle job 20261130_113340 was dispatched with these pins. Its latest recorded remote status was RUNNING at 2026-11-30 13:55:03 IST; the GitHub poll window ended at 13:57 IST, and the saved pending record still says gpu_running. No terminal render, final MP4 or QA result is committed. Re-poll this exact job before any new GPU dispatch.",
   "revision_pin_repaired_at_ist": "2026-11-30T15:50:00+05:30",
   "model_sources": {
     "unet": {
@@ -50,5 +50,6 @@
       "repo_id": "Comfy-Org/Wan-2.2",
       "filename": "split_files/vae/wan2.2_vae.safetensors"
     }
-  }
+  },
+  "preflight_verified_at_ist": "2026-11-30T16:14:02+05:30"
 }
