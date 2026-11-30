@@ -1,6 +1,11 @@
 name: BINA SHOR KE — GPU Poll, Final Edit, QA and Telegram
 
 on:
+  push:
+    branches:
+      - repair/laddu-3d-openrouter-hf-preflight-20261130
+    paths:
+      - "data/poll_existing_gpu_job.json"
   workflow_dispatch:
     inputs:
       action:
@@ -227,6 +232,24 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write("active=" + ("true" if active else "false") + "\n")
           print(f"Pending GPU state: {state.get('status', 'none')}; work_required={active}")
+          PY
+
+      - name: Verify explicit poll-only request matches the saved GPU job
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          marker = json.loads(Path("data/poll_existing_gpu_job.json").read_text(encoding="utf-8"))
+          pending = json.loads(Path("data/pending_gpu_job.json").read_text(encoding="utf-8"))
+          if marker.get("action") != "poll":
+              raise SystemExit("Push-triggered request must be poll-only.")
+          if marker.get("job_id") != pending.get("job_id"):
+              raise SystemExit("Poll marker job_id does not match the saved pending GPU job.")
+          if pending.get("status") not in {"gpu_running", "gpu_complete"}:
+              raise SystemExit(f"Refusing poll-only trigger for unexpected pending state: {pending.get('status')}")
+          print(f"Validated poll-only request for existing Kaggle job {pending['job_id']}; this workflow has no GPU dispatch step.")
           PY
 
       - name: Set up Python
