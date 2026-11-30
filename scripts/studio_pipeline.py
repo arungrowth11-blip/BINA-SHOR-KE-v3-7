@@ -124,13 +124,46 @@ def build_kaggle_kernel(manifest: dict):
     return kernel_dir
 
 
-def ensure_reel_qa_passed(build: dict) -> None:
+def ensure_reel_qa_passed(build: dict) -> bool:
+    """Require explicit PASS evidence for every owner-required gate before Telegram delivery."""
     technical = build.get('technical', {}) if isinstance(build, dict) else {}
     if not isinstance(technical, dict) or technical.get('technical_checks_passed') is not True:
-        raise RuntimeError('Final Reel technical QA did not pass; refusing Telegram delivery and weekly qualification.')
+        raise RuntimeError('Technical QA did not pass; refusing Telegram delivery and weekly qualification.')
+
     visual = technical.get('rendered_frame_visual_qa', {})
-    if isinstance(visual, dict) and visual.get('status') == 'warning':
-        raise RuntimeError('Rendered-frame visual QA reported a critical warning; refusing Telegram delivery and weekly qualification.')
+    visual_status = str(visual.get('status', '')).strip() if isinstance(visual, dict) else ''
+    if visual_status == 'warning' or (isinstance(visual, dict) and visual.get('critical_issue') is True):
+        raise RuntimeError('Rendered-frame QA detected a critical visual defect; refusing Telegram delivery.')
+    if visual_status not in {'reviewed', 'PASS'}:
+        raise RuntimeError('Rendered-frame visual QA did not complete with an explicit pass; refusing Telegram delivery.')
+
+    motion = technical.get('full_video_motion_diagnostics')
+    if not isinstance(motion, dict):
+        motion = visual.get('full_video_motion_diagnostics', {}) if isinstance(visual, dict) else {}
+    motion_status = str(motion.get('status', '')).strip() if isinstance(motion, dict) else ''
+    if motion_status == 'not_completed':
+        raise RuntimeError('Motion diagnostics did not complete; refusing Telegram delivery.')
+    if motion_status != 'passed':
+        raise RuntimeError(f'Motion diagnostics failed: status={motion_status or "missing"}; refusing Telegram delivery.')
+
+    ocr = technical.get('ocr_qa', {})
+    ocr_status = str(ocr.get('status', '')).strip() if isinstance(ocr, dict) else ''
+    if ocr_status == 'not_completed':
+        raise RuntimeError('OCR QA did not complete; refusing Telegram delivery.')
+    if ocr_status != 'passed':
+        raise RuntimeError(f'OCR QA failed: status={ocr_status or "missing"}; refusing Telegram delivery.')
+
+    audio = technical.get('local_hindi_asr_transcript_qa', {})
+    audio_status = str(audio.get('status', '')).strip() if isinstance(audio, dict) else ''
+    if audio_status in {'not_completed', 'not_available', 'disabled'}:
+        raise RuntimeError(f'Audio transcript QA did not complete: status={audio_status or "missing"}; refusing Telegram delivery.')
+    if audio_status != 'likely_match':
+        raise RuntimeError(f'Audio transcript QA failed: status={audio_status or "missing"}; refusing Telegram delivery.')
+
+    checksum = str(technical.get('sha256', '')).strip()
+    if not re.fullmatch(r'[0-9a-f]{64}', checksum):
+        raise RuntimeError('Technical QA did not pass: final MP4 SHA-256 checksum is missing or invalid.')
+    return True
 
 def ensure_complete_telegram_delivery(steps: dict) -> None:
     required = ('video', 'cover', 'message', 'publish_kit')
@@ -778,7 +811,7 @@ def _poll_and_finalize_impl() -> int:
             build = producer.render_reel(concept, reel_dir, set(), set())
             slot = datetime.fromisoformat(reel['planned_publish_at'])
             quality = producer.write_pack(concept, build, reel_dir, slot)
-            ensure_reel_qa_passed(build)
+            qa_passed = ensure_reel_qa_passed(build)
             quality['video_generation'] = {
                 'model': 'Wan2.2 TI2V-5B Q4_K_M GGUF (ComfyUI)',
                 'scene_count': needed,
@@ -813,7 +846,7 @@ def _poll_and_finalize_impl() -> int:
                 'status': 'ready_for_manual_publish_not_confirmed_published',
                 'reel_id': reel['reel_id'], 'job_id': pending.get('job_id'),
                 # render_reel returns only after its hard technical and visual QA gates pass.
-                'qa_passed': bool(build.get('technical', {}).get('technical_checks_passed') is True),
+                'qa_passed': qa_passed,
                 'telegram_delivered': all(reel['delivery_steps'].get(step) is True for step in ('video', 'cover', 'message', 'publish_kit')),
                 'qa_completed_at_ist': datetime.now(TZ).isoformat(timespec='seconds'),
             }
@@ -853,7 +886,7 @@ def poll_and_finalize() -> int:
         if pending.get('status') in {'gpu_running', 'gpu_complete', 'finalizing'}:
             # A hard visual/rhythm defect is not a transient API error. Mark it rejected so the owner
             # can create a fresh concept/batch; retry-finalize would only reuse the same bad pixels.
-            if any(marker in error_text.lower() for marker in ('critical visual defect', 'excessive speed change', 'too short')):
+            if any(marker in error_text.lower() for marker in ('critical visual defect', 'excessive speed change', 'too short', 'ocr qa failed', 'audio transcript qa failed', 'motion diagnostics failed', 'technical qa did not pass')):
                 pending['status'] = 'qa_rejected'
                 pending['qa_rejection_reason'] = error_text
                 pending['qa_rejected_at_ist'] = datetime.now(TZ).isoformat(timespec='seconds')
