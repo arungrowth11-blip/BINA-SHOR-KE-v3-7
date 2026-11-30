@@ -677,16 +677,27 @@ def verify_or_lock_toolchain(gpu_manifest: dict, job_id: str | None = None) -> d
         'comfyui_commit': str(gpu_manifest.get('comfyui_commit', '')).strip(),
         'comfyui_gguf_commit': str(gpu_manifest.get('comfyui_gguf_commit', '')).strip(),
         'model_revisions': gpu_manifest.get('model_revisions'),
+        'model_sources': gpu_manifest.get('model_sources'),
         'runtime_packages': gpu_manifest.get('runtime_packages') if isinstance(gpu_manifest.get('runtime_packages'), dict) else {},
     }
     if not re.fullmatch(r'[0-9a-f]{40}', observed['comfyui_commit']) or not re.fullmatch(r'[0-9a-f]{40}', observed['comfyui_gguf_commit']):
         raise RuntimeError('GPU manifest contains an invalid ComfyUI/GGUF source revision; expected immutable 40-character commit SHAs.')
     if not isinstance(observed['model_revisions'], dict) or not all(observed['model_revisions'].get(k) for k in ('unet', 'clip', 'vae')):
         raise RuntimeError('GPU manifest is missing one or more model revision SHAs; cannot establish a reproducible model lock.')
+    if not isinstance(observed['model_sources'], dict):
+        raise RuntimeError('GPU manifest is missing explicit Hugging Face model repository/file mappings.')
     for key in ('unet', 'clip', 'vae'):
         revision = str(observed['model_revisions'].get(key, '')).strip()
         if not re.fullmatch(r'[0-9a-f]{40}', revision):
             raise RuntimeError(f'GPU manifest has an invalid immutable Hugging Face model revision for {key}: {revision!r}.')
+        source = observed['model_sources'].get(key)
+        if not isinstance(source, dict):
+            raise RuntimeError(f'GPU manifest is missing the {key} Hugging Face repository/file mapping.')
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', str(source.get('repo_id', '')).strip()):
+            raise RuntimeError(f'GPU manifest has an invalid Hugging Face repository id for {key}.')
+        filename = str(source.get('filename', '')).strip()
+        if not filename or filename.startswith('/') or '..' in Path(filename).parts:
+            raise RuntimeError(f'GPU manifest has an invalid repository-relative model filename for {key}.')
 
     existing = load_json(TOOLCHAIN_LOCK, {}) or {}
     if existing.get('status') == 'locked':
@@ -696,6 +707,8 @@ def verify_or_lock_toolchain(gpu_manifest: dict, job_id: str | None = None) -> d
         for key in ('unet', 'clip', 'vae'):
             if (existing.get('model_revisions') or {}).get(key) != observed['model_revisions'].get(key):
                 raise RuntimeError(f'Model revision drift detected for {key}; refusing to silently change the proven model weights.')
+            if (existing.get('model_sources') or {}).get(key) != observed['model_sources'].get(key):
+                raise RuntimeError(f'Model repository/file drift detected for {key}; refusing to silently change the ComfyUI model loader inputs.')
         if existing.get('runtime_packages'):
             if existing.get('runtime_packages') != observed['runtime_packages']:
                 changed = sorted(set(existing['runtime_packages']) | set(observed['runtime_packages']))
@@ -733,6 +746,7 @@ def verify_or_lock_toolchain(gpu_manifest: dict, job_id: str | None = None) -> d
         'comfyui_commit': observed['comfyui_commit'],
         'comfyui_gguf_commit': observed['comfyui_gguf_commit'],
         'model_revisions': observed['model_revisions'],
+        'model_sources': observed['model_sources'],
         'runtime_packages': observed['runtime_packages'],
         'locked_at_ist': datetime.now(TZ).isoformat(timespec='seconds'),
         'source_job_id': job_id or gpu_manifest.get('job_id'),
