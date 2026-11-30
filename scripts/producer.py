@@ -338,20 +338,20 @@ def _openrouter_model_has_zero_pricing(model: dict[str, Any]) -> bool:
     pricing = model.get("pricing")
     if not isinstance(pricing, dict) or not _zero_price(pricing.get("prompt")) or not _zero_price(pricing.get("completion")):
         return False
-    cost_fields = {
-        "prompt", "completion", "request", "image", "audio", "input_audio",
-        "output_audio", "input_cache_read", "input_cache_write", "internal_reasoning",
-        "web_search", "video",
-    }
     for key, value in pricing.items():
-        if key == "overrides" and isinstance(value, list):
+        if key == "overrides":
+            if not isinstance(value, list):
+                return False
             for override in value:
                 if not isinstance(override, dict):
                     return False
                 for override_key, override_value in override.items():
-                    if override_key in cost_fields and not _zero_price(override_value):
+                    if override_key in {"min_prompt_tokens", "max_prompt_tokens"}:
+                        continue
+                    if not _zero_price(override_value):
                         return False
-        elif key in cost_fields and not _zero_price(value):
+        elif not _zero_price(value):
+            # Unknown future pricing fields are rejected, not silently ignored.
             return False
     return True
 
