@@ -178,6 +178,61 @@ class FactoryLogicTests(unittest.TestCase):
         cooldown.assert_called_once()
         self.assertAlmostEqual(sleep.call_args.args[0], 5.7725)
 
+    def test_independent_review_retries_after_31_second_groq_rate_limit_hint(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 31.229999999s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "groq_json", side_effect=[error, {"critic": "groq"}]) as groq,
+            patch.object(producer, "_provider_failure_cooldown"),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.independent_review_json("system", "prompt")
+        self.assertEqual(result["critic"], "groq")
+        self.assertEqual(groq.call_count, 2)
+        self.assertAlmostEqual(sleep.call_args.args[0], 31.729999999)
+
+    def test_text_router_retries_after_31_second_groq_rate_limit_hint(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 31.229999999s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "groq_json", side_effect=[error, {"writer": "groq"}]) as groq,
+            patch.object(producer, "_provider_failure_cooldown"),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.text_json("system", "prompt")
+        self.assertEqual(result["writer"], "groq")
+        self.assertEqual(groq.call_count, 2)
+        self.assertAlmostEqual(sleep.call_args.args[0], 31.729999999)
+
+    def test_text_router_recovers_after_three_bounded_tpm_resets(self):
+        errors = [
+            RuntimeError("Groq HTTP 429: Please try again in 4.3s."),
+            RuntimeError("Groq HTTP 429: Please try again in 25.7s."),
+            RuntimeError("Groq HTTP 429: Please try again in 31.229999999s."),
+        ]
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "groq_json", side_effect=errors + [{"writer": "groq"}]) as groq,
+            patch.object(producer, "_provider_failure_cooldown"),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.text_json("system", "prompt")
+        self.assertEqual(result["writer"], "groq")
+        self.assertEqual(groq.call_count, 4)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [4.8, 26.2, 31.729999999])
+
     def test_text_router_does_not_wait_for_long_quota_reset(self):
         error = RuntimeError("Groq HTTP 429: Please try again in 120s.")
         with (
@@ -304,6 +359,41 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertTrue(producer.human_detail_is_too_similar("A half filled notebook left open beside a cooling cup of tea", history))
         self.assertFalse(producer.human_detail_is_too_similar("A bus conductor folds the same torn ticket twice", history))
 
+    def test_repair_concept_structure_derives_missing_screen_text_from_exact_narration(self):
+        concept = self.sample_concept()
+        expected = concept["beats"][0]["voiceover"]
+        concept["beats"][0].pop("screen_text")
+        repaired = producer.repair_concept_structure(concept)
+        self.assertEqual(repaired["beats"][0]["screen_text"], expected)
+        producer.validate_concept_shape(repaired)
+
+    def test_revise_concept_prompt_requires_screen_text_and_preserves_owner_3d_style(self):
+        concept = self.sample_concept()
+        concept["pillar"] = "micro_story"
+        concept["series_name"] = producer.SERIES_BY_PILLAR["micro_story"]
+        style = "visibly computer-animated volumetric 3D family-comedy feature film"
+        captured = {}
+        def fake_text_json(system, prompt, temperature=0.7):
+            captured["system"] = system
+            captured["prompt"] = prompt
+            return concept.copy()
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Keep the same six-beat Laddu mystery.",
+            "BSK_VISUAL_STYLE": style,
+        }), patch.object(producer, "text_json", side_effect=fake_text_json):
+            revised = producer.revise_concept(
+                concept,
+                {"revision_notes": ["Increase originality without changing the six-beat story."]},
+                {"topics": []},
+                producer.datetime.now(producer.TZ),
+            )
+        self.assertIn("screen_text", captured["prompt"])
+        self.assertIn("must never be omitted", captured["prompt"])
+        self.assertIn(style, captured["prompt"])
+        self.assertIn("do not turn it into live-action photography", captured["prompt"])
+        self.assertEqual(revised["title"], "बीस लड्डुओं का चोर")
+
     def test_concept_validation_rejects_repeated_overlay(self):
         concept = self.sample_concept()
         for beat in concept["beats"]:
@@ -315,6 +405,131 @@ class FactoryLogicTests(unittest.TestCase):
         history = [{"title": "एक सीमा की कीमत", "theme": "एक व्यक्ति हमेशा मदद करता है और लोग इसे अपना हक समझ लेते हैं"}]
         self.assertTrue(producer.topic_is_too_similar("एक सीमा की कीमत", "एक अलग शुरुआत", history))
         self.assertFalse(producer.topic_is_too_similar("बारिश में एक पुरानी आदत", "चाय और खिड़की के पास अकेलापन", history))
+
+    def test_owner_locked_replan_excludes_only_matching_terminal_rejected_attempt(self):
+        history = {
+            "topics": [
+                {
+                    "title": "बीस लड्डुओं का चोर",
+                    "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+                    "status": "qa_rejected_not_published",
+                    "qa_passed": False,
+                    "owner_approved": False,
+                    "job_id": "20261130_052924",
+                    "reel_id": "reel_01_052924",
+                },
+                {
+                    "title": "सूखी छतरी",
+                    "theme": "दो दोस्तों के बीच अनकही दूरी।",
+                    "status": "qa_rejected_not_published",
+                    "qa_passed": False,
+                    "job_id": "20261031_115742",
+                    "reel_id": "reel_01_old",
+                },
+                {
+                    "title": "बीस लड्डुओं का चोर",
+                    "theme": "एक पूर्व स्वीकृत और प्रकाशित कहानी।",
+                    "status": "published",
+                    "qa_passed": True,
+                    "owner_approved": True,
+                    "job_id": "old-approved-job",
+                    "reel_id": "old-approved-reel",
+                },
+            ]
+        }
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Owner-locked six-beat family mystery with Kamla, Riya, Sonu and Bauji.",
+        }):
+            filtered = producer.novelty_history_for_owner_locked_replan(history)
+        self.assertEqual(len(filtered["topics"]), 2)
+        self.assertEqual(filtered["topics"][0]["title"], "सूखी छतरी")
+        self.assertEqual(filtered["topics"][1]["status"], "published")
+
+    def test_owner_locked_replan_allows_only_same_rejected_story_and_keeps_other_duplicate_guard(self):
+        old_locked = {
+            "title": "बीस लड्डुओं का चोर",
+            "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+            "status": "qa_rejected_not_published",
+            "qa_passed": False,
+            "owner_approved": False,
+            "job_id": "20261130_052924",
+            "reel_id": "reel_01_052924",
+        }
+        unrelated = {
+            "title": "एक सीमा की कीमत",
+            "theme": "एक व्यक्ति हमेशा मदद करता है और लोग इसे अपना हक समझ लेते हैं।",
+            "status": "published",
+            "qa_passed": True,
+            "owner_approved": True,
+        }
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Owner-locked six-beat family mystery.",
+        }):
+            filtered = producer.novelty_history_for_owner_locked_replan({"topics": [old_locked, unrelated]})
+        self.assertFalse(producer.topic_is_too_similar(
+            "बीस लड्डुओं का चोर",
+            old_locked["theme"],
+            filtered["topics"],
+        ))
+        self.assertTrue(producer.topic_is_too_similar(
+            "एक सीमा की कीमत",
+            "कोई अलग थीम",
+            filtered["topics"],
+        ))
+
+    def test_acquire_approved_concept_accepts_explicit_replan_after_its_own_qa_rejection(self):
+        prior = {
+            "title": "बीस लड्डुओं का चोर",
+            "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+            "status": "qa_rejected_not_published",
+            "qa_passed": False,
+            "owner_approved": False,
+            "job_id": "20261130_052924",
+            "reel_id": "reel_01_052924",
+        }
+        candidate = self.sample_concept()
+        candidate["title"] = "बीस लड्डुओं का चोर"
+        candidate["theme"] = prior["theme"]
+        candidate["human_detail"] = "बाऊजी हर मिठाई की गिनती चश्मा उतारकर करते हैं"
+        scores = {
+            key: 5 for key in (
+                "hook_clarity", "specificity", "human_specificity", "emotional_resonance",
+                "story_progression", "payoff", "readability", "originality",
+                "creative_contribution_beyond_stock", "visual_match", "photoreal_prompt_quality",
+                "motion_feasibility", "continuity_coherence", "voiceover_rhythm",
+                "caption_quality", "share_value", "platform_safety",
+            )
+        }
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Owner-locked six-beat family mystery.",
+        }), patch.object(producer, "generate_concept", return_value=candidate), patch.object(
+            producer, "judge_concept", return_value={"approved": True, "scores": scores, "revision_notes": []}
+        ):
+            concept, review = producer.acquire_approved_concept(
+                {"topics": [prior], "generated_count": 1}, "micro_story",
+                producer.datetime.now(producer.TZ), 0
+            )
+        self.assertEqual(concept["title"], "बीस लड्डुओं का चोर")
+        self.assertTrue(concept["editorial_review"]["approved"])
+        self.assertTrue(review["approved"])
+
+    def test_rejected_story_remains_a_duplicate_without_explicit_owner_lock(self):
+        prior = {
+            "title": "बीस लड्डुओं का चोर",
+            "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+            "status": "qa_rejected_not_published",
+            "qa_passed": False,
+            "owner_approved": False,
+            "job_id": "20261130_052924",
+            "reel_id": "reel_01_052924",
+        }
+        with patch.dict(os.environ, {}, clear=True):
+            filtered = producer.novelty_history_for_owner_locked_replan({"topics": [prior]})
+        self.assertEqual(filtered["topics"], [prior])
+        self.assertTrue(producer.topic_is_too_similar("बीस लड्डुओं का चोर", prior["theme"], filtered["topics"]))
 
     def test_caption_discloses_fiction_only_for_story_pillars(self):
         story = {"pillar": "micro_story", "caption": "एक छोटी कहानी।", "hashtags": ["#BinaShorKe"]}
