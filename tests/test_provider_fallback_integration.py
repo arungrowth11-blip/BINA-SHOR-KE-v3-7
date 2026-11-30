@@ -195,6 +195,24 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
         self.assertEqual(http_get.call_count, 2)
         self.assertTrue(producer._OPENROUTER_USAGE_EVENTS[-1]["cost_verified_zero"])
 
+    def test_openrouter_disables_provider_when_generation_cost_lookup_fails(self) -> None:
+        model_id = producer.OPENROUTER_FREE_MODEL_ALLOWLIST[0]
+        response = _response(200, {
+            "id": "gen-cost-lookup-fail",
+            "model": model_id,
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            "choices": [{"message": {"content": '{"status":"must-not-be-accepted"}'}}],
+        })
+        generation_error = _response(503, {"error": "usage service unavailable"})
+        with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
+            producer, "OPENROUTER_FREE_ONLY", True
+        ), patch.object(producer.requests, "get", side_effect=[_openrouter_catalog_response(), generation_error]), patch.object(
+            producer.requests, "post", return_value=response
+        ):
+            with self.assertRaisesRegex(RuntimeError, "cost verification failed"):
+                producer.openrouter_free_json("system", "return json", timeout=3)
+        self.assertIn("openrouter", producer._PROVIDER_DISABLED_THIS_RUN)
+
     def test_openrouter_per_process_cap_blocks_before_network_request(self) -> None:
         with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
             producer, "OPENROUTER_FREE_ONLY", True
