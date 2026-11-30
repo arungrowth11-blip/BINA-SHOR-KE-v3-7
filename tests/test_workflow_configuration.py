@@ -23,6 +23,30 @@ class WorkflowConfigTests(unittest.TestCase):
             self.assertIn('BSK_OPENROUTER_FREE_ONLY: "true"', body)
 
 
+    def test_hf_and_free_provider_preflight_run_before_production_dispatch(self):
+        launch = (ROOT / ".github" / "workflows" / "launch-laddu-reel.yml").read_text(encoding="utf-8")
+        self.assertIn("python scripts/studio_pipeline.py preflight-hf-models", launch)
+        self.assertIn('BSK_REQUIRE_OPENROUTER_KEY: "true"', launch)
+        self.assertIn('OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}', launch)
+        self.assertIn('OPENROUTER_API_KEY: present', launch)
+        self.assertLess(launch.index("preflight-hf-models"), launch.index("Verify current failed Kaggle job is terminal"))
+        self.assertLess(launch.index("OPENROUTER_API_KEY is required"), launch.index("python scripts/studio_pipeline.py plan-one"))
+
+        poll = (ROOT / ".github" / "workflows" / "poll-gpu.yml").read_text(encoding="utf-8")
+        self.assertIn('OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}', poll)
+        self.assertIn('BSK_OPENROUTER_FREE_ONLY: "true"', poll)
+        self.assertIn('BSK_REQUIRE_OPENROUTER_KEY: "true"', poll)
+        self.assertIn("Verify free-provider secrets without printing values", poll)
+
+        pipeline = (ROOT / "scripts" / "studio_pipeline.py").read_text(encoding="utf-8")
+        self.assertIn("hf_preflight = verify_hf_toolchain(saved_lock)", pipeline)
+        self.assertLess(pipeline.index("hf_preflight = verify_hf_toolchain(saved_lock)"), pipeline.index("build_kaggle_kernel(manifest)"))
+
+    def test_artifact_retention_is_reduced_after_secret_redaction_hardening(self):
+        for name in ("launch-laddu-reel.yml", "poll-gpu.yml", "weekly-factory.yml"):
+            body = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("retention-days: 1", body)
+
     def test_gpu_workflow_has_guarded_same_reel_retry_action(self):
         body = (ROOT / '.github' / 'workflows' / 'poll-gpu.yml').read_text(encoding='utf-8')
         self.assertIn('retry-gpu', body)
