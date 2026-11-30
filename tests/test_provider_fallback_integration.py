@@ -56,6 +56,8 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
             GROQ_API_KEY="test-groq-key",
             MISTRAL_API_KEY="test-mistral-key",
             MISTRAL_FREE_ONLY=False,
+            OPENROUTER_API_KEY="",
+            OPENROUTER_FREE_ONLY=False,
             CF_WORKERS_AI_ENABLED=False,
             CF_ACCOUNT_ID="",
             CF_API_TOKEN="",
@@ -88,6 +90,43 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
         self.assertEqual(http_post.call_args.args[0], "https://api.groq.com/openai/v1/chat/completions")
         self.assertEqual(producer._LAST_TEXT_PROVIDER_USED, "groq")
         self.assertIn("gemini", producer._PROVIDER_COOLDOWN_UNTIL)
+
+    def test_openrouter_free_provider_uses_fixed_zero_cost_router_and_json_mode(self) -> None:
+        response = _chat_response('{"status":"ok","provider":"openrouter-free"}')
+        with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
+            producer, "OPENROUTER_FREE_ONLY", True
+        ), patch.object(producer.requests, "post", return_value=response) as http_post:
+            result = producer.openrouter_free_json("system", "return json", temperature=0.0, timeout=3)
+
+        self.assertEqual(result, {"status": "ok", "provider": "openrouter-free"})
+        self.assertEqual(http_post.call_args.args[0], "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(http_post.call_args.kwargs["json"]["model"], "openrouter/free")
+        self.assertEqual(http_post.call_args.kwargs["json"]["response_format"], {"type": "json_object"})
+        self.assertEqual(http_post.call_args.kwargs["headers"]["Authorization"], "Bearer test-openrouter-key")
+
+    def test_openrouter_free_provider_fails_closed_without_explicit_free_only_flag(self) -> None:
+        with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
+            producer, "OPENROUTER_FREE_ONLY", False
+        ), patch.object(producer.requests, "post") as http_post:
+            with self.assertRaisesRegex(RuntimeError, "BSK_OPENROUTER_FREE_ONLY"):
+                producer.openrouter_free_json("system", "return json", timeout=3)
+        http_post.assert_not_called()
+
+    def test_gemini_and_groq_failures_recover_through_openrouter_free_only(self) -> None:
+        with patch.object(
+            producer, "_gemini_json_request", side_effect=self._gemini_repeated_failure(_gemini_503())
+        ), patch.object(producer, "groq_json", side_effect=RuntimeError("Groq HTTP 429: try again in 120s")), patch.object(
+            producer, "OPENROUTER_API_KEY", "test-openrouter-key"
+        ), patch.object(producer, "OPENROUTER_FREE_ONLY", True), patch.object(
+            producer, "openrouter_free_json", return_value={"status": "ok", "provider": "openrouter-free"}
+        ) as openrouter:
+            result = producer.text_json("system", "integration test", temperature=0.0, timeout=3)
+
+        self.assertEqual(result, {"status": "ok", "provider": "openrouter-free"})
+        openrouter.assert_called_once()
+        self.assertEqual(producer._LAST_TEXT_PROVIDER_USED, "openrouter")
+        self.assertIn("gemini", producer._PROVIDER_COOLDOWN_UNTIL)
+        self.assertIn("groq", producer._PROVIDER_COOLDOWN_UNTIL)
 
     def test_groq_malformed_json_fails_closed_without_unattested_mistral(self) -> None:
         groq_bad_json = _chat_response("This is not JSON")

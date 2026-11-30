@@ -45,6 +45,10 @@ TZ = ZoneInfo("Asia/Kolkata")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_TEXT_MODEL = os.getenv("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
+# Hard-code the $0 free router; no environment override can select a paid model.
+OPENROUTER_FREE_MODEL = "openrouter/free"
+OPENROUTER_FREE_ONLY = os.getenv("BSK_OPENROUTER_FREE_ONLY", "").strip().upper() in {"1", "TRUE", "YES"}
 MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY", "").strip()
 MISTRAL_TEXT_MODEL = os.getenv("MISTRAL_TEXT_MODEL", "ministral-8b-latest").strip()
 # Mistral is excluded from production routing unless the owner explicitly attests
@@ -69,6 +73,8 @@ _LAST_TEXT_PROVIDER_USED: str | None = None
 # already exhausted quota or is returning transient server/network failures.
 _PROVIDER_COOLDOWN_UNTIL: dict[str, float] = {}
 _PROVIDER_DISABLED_THIS_RUN: set[str] = set()
+# Treat explicit sub-minute TPM resets as retryable; longer quota windows stay fail-closed.
+MAX_SHORT_PROVIDER_RETRY_SECONDS = 60.0
 
 # Broad Hindi-speaking audience, but one recognizable brand promise.
 # Long-run mix: 60% human stories, 25% cinematic reveals/moments, 15% broadly useful everyday insight.
@@ -235,6 +241,49 @@ def groq_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
 
 
 
+def openrouter_free_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
+    """OpenRouter's fixed $0 Free Models Router; never accepts a paid model override."""
+    if not OPENROUTER_FREE_ONLY:
+        raise RuntimeError("OpenRouter is disabled unless BSK_OPENROUTER_FREE_ONLY explicitly enables the fixed free router.")
+    if not OPENROUTER_API_KEY:
+        raise RuntimeError("OpenRouter Free Router is not configured (OPENROUTER_API_KEY is absent).")
+    payload = {
+        "model": OPENROUTER_FREE_MODEL,
+        "messages": [
+            {"role": "system", "content": system + "\nReturn valid JSON only; do not wrap it in Markdown."},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": temperature,
+        "max_tokens": 4096,
+        "response_format": {"type": "json_object"},
+        "stream": False,
+    }
+    response = requests.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://github.com/arungrowth11-blip/BINA-SHOR-KE-v3-7",
+            "X-Title": "BINA SHOR KE",
+        },
+        json=payload,
+        timeout=timeout,
+    )
+    if response.status_code >= 400:
+        raise RuntimeError(f"OpenRouter Free Router HTTP {response.status_code}: {response.text[:300]}")
+    body = response.json()
+    choices = body.get("choices") or []
+    if not choices:
+        raise RuntimeError(f"OpenRouter Free Router returned no choices: {str(body)[:300]}")
+    choice = choices[0]
+    if choice.get("finish_reason") == "length":
+        raise RuntimeError("OpenRouter Free Router JSON response was truncated at the completion-token limit.")
+    content = (choice.get("message") or {}).get("content", "")
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("OpenRouter Free Router returned an empty message.")
+    return extract_json(content)
+
+
 def mistral_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
     """Mistral route guarded by explicit owner confirmation of Free-only billing."""
     if not MISTRAL_FREE_ONLY:
@@ -355,17 +404,24 @@ def _provider_available(name: str) -> bool:
 
 
 def _text_provider_order(prefer_independent: bool = False) -> list[tuple[str, Any]]:
-    providers: dict[str, Any] = {"gemini": gemini_json, "groq": groq_json, "mistral": mistral_json, "cloudflare": cloudflare_json}
+    providers: dict[str, Any] = {
+        "gemini": gemini_json,
+        "groq": groq_json,
+        "openrouter": openrouter_free_json,
+        "mistral": mistral_json,
+        "cloudflare": cloudflare_json,
+    }
     if prefer_independent:
-        names = ["groq", "mistral", "cloudflare", "gemini"]
+        names = ["groq", "openrouter", "mistral", "cloudflare", "gemini"]
     else:
         primary = os.getenv("BSK_TEXT_PROVIDER", "gemini").strip().lower()
         if primary not in providers:
             primary = "gemini"
-        names = [primary] + [name for name in ("gemini", "groq", "mistral", "cloudflare") if name != primary]
+        names = [primary] + [name for name in ("gemini", "groq", "openrouter", "mistral", "cloudflare") if name != primary]
     enabled = {
         "gemini": bool(GEMINI_API_KEY),
         "groq": bool(GROQ_API_KEY),
+        "openrouter": bool(OPENROUTER_API_KEY and OPENROUTER_FREE_ONLY),
         "mistral": bool(MISTRAL_API_KEY and MISTRAL_FREE_ONLY),
         "cloudflare": bool(CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN),
     }
@@ -377,10 +433,10 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
     global _LAST_TEXT_PROVIDER_USED
     initial_order = _text_provider_order(prefer_independent=False)
     if not initial_order:
-        raise RuntimeError("No text AI provider is configured. Add GEMINI_API_KEY and/or an optional Groq/Mistral key.")
+        raise RuntimeError("No text AI provider is configured. Add Gemini/Groq or an explicitly free-only OpenRouter key; Mistral and Cloudflare remain opt-in.")
 
     failures = []
-    max_short_retry_rounds = 2
+    max_short_retry_rounds = 3
     for retry_round in range(max_short_retry_rounds + 1):
         order = _text_provider_order(prefer_independent=False)
         if not order:
@@ -396,7 +452,7 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
             except Exception as exc:
                 failures.append(f"{name}: {str(exc)[:350]}")
                 retry_after = _provider_retry_after_seconds(exc)
-                if retry_after is not None and 0 <= retry_after <= 30:
+                if retry_after is not None and 0 <= retry_after <= MAX_SHORT_PROVIDER_RETRY_SECONDS:
                     short_retry_hints.append(retry_after)
                 _provider_failure_cooldown(name, exc)
                 log(f"Text provider {name} failed: {str(exc)[:240]}")
@@ -405,7 +461,7 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
         # wait through a daily quota window, and never substitute a paid provider.
         if retry_round >= max_short_retry_rounds or not short_retry_hints:
             break
-        wait_seconds = min(30.0, max(1.0, min(short_retry_hints) + 0.5))
+        wait_seconds = min(MAX_SHORT_PROVIDER_RETRY_SECONDS, max(1.0, min(short_retry_hints) + 0.5))
         log(
             f"Text generation waiting {wait_seconds:.1f}s for an explicit free-provider "
             f"rate-limit reset; bounded retry {retry_round + 1}/{max_short_retry_rounds}."
@@ -418,7 +474,7 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
 def independent_review_json(system: str, user_prompt: str, temperature: float = 0.2, timeout: int = 120) -> dict[str, Any]:
     """Prefer an independent free model; honour short rate-limit resets with bounded retries."""
     failures = []
-    max_short_retry_rounds = 2
+    max_short_retry_rounds = 3
     for retry_round in range(max_short_retry_rounds + 1):
         order = _text_provider_order(prefer_independent=True)
         # A real second opinion should come from a different provider than the author where possible.
@@ -439,7 +495,7 @@ def independent_review_json(system: str, user_prompt: str, temperature: float = 
             except Exception as exc:
                 failures.append(f"{name}: {str(exc)[:300]}")
                 retry_after = _provider_retry_after_seconds(exc)
-                if retry_after is not None and 0 <= retry_after <= 30:
+                if retry_after is not None and 0 <= retry_after <= MAX_SHORT_PROVIDER_RETRY_SECONDS:
                     short_retry_hints.append(retry_after)
                 _provider_failure_cooldown(name, exc)
                 log(f"Editorial critic provider {name} failed: {str(exc)[:220]}")
@@ -450,7 +506,7 @@ def independent_review_json(system: str, user_prompt: str, temperature: float = 
         # circuit breaker can admit only providers whose cooldown has actually expired.
         if retry_round >= max_short_retry_rounds or not short_retry_hints:
             break
-        wait_seconds = min(30.0, max(1.0, min(short_retry_hints) + 0.5))
+        wait_seconds = min(MAX_SHORT_PROVIDER_RETRY_SECONDS, max(1.0, min(short_retry_hints) + 0.5))
         log(f"Editorial critic waiting {wait_seconds:.1f}s for an explicit free-provider rate-limit reset; bounded retry {retry_round + 1}/{max_short_retry_rounds}.")
         time.sleep(wait_seconds)
 
@@ -468,7 +524,7 @@ def extract_json(text: str) -> dict[str, Any]:
             raise
         result = json.loads(text[start:end + 1])
     if not isinstance(result, dict):
-        raise ValueError("Expected a JSON object from Gemini.")
+        raise ValueError(f"Expected a JSON object from the configured provider; received {type(result).__name__}.")
     return result
 
 
@@ -629,6 +685,57 @@ def topic_is_too_similar(title: str, theme: str, past_topics: list[dict[str, Any
     return False
 
 
+def novelty_history_for_owner_locked_replan(history: dict[str, Any]) -> dict[str, Any]:
+    """Exclude only this explicitly owner-locked story's terminal rejected attempt from novelty checks.
+
+    Normal generated content still sees the full recent history. A manually authorized
+    replan may repeat its exact locked title only when the matching history row records
+    a terminal QA rejection, no publication/approval, and a concrete prior job/reel id.
+    All unrelated topics and any previously approved/published version remain protected.
+    """
+    locked_title = os.getenv("BSK_STORY_TITLE", "").strip()
+    locked_brief = os.getenv("BSK_STORY_BRIEF", "").strip()
+    if not locked_title or not locked_brief:
+        return history
+
+    locked_title_norm = normalize_for_similarity(locked_title)
+    topics = history.get("topics", [])
+    if not isinstance(topics, list):
+        return history
+
+    retained: list[dict[str, Any]] = []
+    excluded = 0
+    for item in topics:
+        if not isinstance(item, dict):
+            retained.append(item)
+            continue
+        same_locked_title = (
+            normalize_for_similarity(str(item.get("title", ""))) == locked_title_norm
+        )
+        terminal_unpublished_rejection = (
+            item.get("status") == "qa_rejected_not_published"
+            and item.get("qa_passed") is False
+            and item.get("owner_approved") is not True
+            and bool(str(item.get("job_id", "")).strip())
+            and bool(str(item.get("reel_id", "")).strip())
+        )
+        if same_locked_title and terminal_unpublished_rejection:
+            excluded += 1
+        else:
+            retained.append(item)
+
+    if not excluded:
+        return history
+    filtered = dict(history)
+    filtered["topics"] = retained
+    log(
+        "Owner-locked replan novelty scope: excluded "
+        f"{excluded} matching terminal QA-rejected, unpublished attempt(s); "
+        "all unrelated and approved history remains active."
+    )
+    return filtered
+
+
 def human_detail_is_too_similar(detail: str, past_topics: list[dict[str, Any]], lookback: int = 12) -> bool:
     """Catch obvious repeats of a distinctive lived-in story anchor without overclaiming semantic similarity."""
     candidate = normalize_for_similarity(detail)
@@ -646,7 +753,8 @@ def human_detail_is_too_similar(detail: str, past_topics: list[dict[str, Any]], 
 def generate_concept(
     history: dict[str, Any], pillar: str, slot: datetime, index: int, correction_feedback: str = ""
 ) -> dict[str, Any]:
-    recent_topics = history.get("topics", [])[-35:]
+    novelty_history = novelty_history_for_owner_locked_replan(history)
+    recent_topics = novelty_history.get("topics", [])[-35:]
     recent_titles = [x.get("title", "") for x in recent_topics]
     recent_themes = [x.get("theme", "") for x in recent_topics]
     observed_performance = performance_context(history)
@@ -725,17 +833,62 @@ Rules: first frame delivers a specific curiosity gap within 1 second, with no lo
 
 
 def repair_concept_structure(concept: dict[str, Any]) -> dict[str, Any]:
-    """Apply safe local fixes, then make one constrained AI repair for narration length only.
+    """Apply deterministic structural repairs and one constrained narration rewrite.
 
-    Overlay type is a presentation enum, so an unknown value can safely fall back to
-    the neutral `keyword` style. Spoken narration is semantic content and is never
-    truncated locally; out-of-range lines receive one targeted rewrite request.
+    Overlay enums and short visual prompts receive safe presentation-level repairs;
+    spoken narration is semantic content and is never truncated locally.
     """
     if not isinstance(concept, dict):
         raise ValueError("Generated Reel must be a JSON object.")
     beats = concept.get("beats")
     if not isinstance(beats, list):
         return concept  # The main validator emits the canonical schema error.
+
+    # A revision model can omit the requested cinematic detail even when the
+    # original drafting prompt specifies 100–160 words. Expand only undersized
+    # prompts with non-narrative continuity, motion and camera details; never invent
+    # another story action or silently truncate an overlong prompt.
+    style_context = " ".join((
+        str(os.getenv("BSK_VISUAL_STYLE", "")),
+        str(concept.get("visual_bible", "")),
+    )).lower()
+    requests_3d = any(marker in style_context for marker in (
+        "3d", "volumetric", "computer-animated", "computer animated", "cg character", "cg animation"
+    ))
+    if requests_3d:
+        prompt_suffix = (
+            "Keep the same adult character identity, face proportions, hairstyle, wardrobe and home layout. "
+            "Show one continuous visible action with natural hand-to-prop contact, expressive eye and mouth reactions, "
+            "and subtle fabric movement. Render fully volumetric stylized-realistic 3D CG characters with fluid full-body acting. "
+            "Use motivated warm practical lighting, tactile materials, a coherent camera move and a restrained colour grade; "
+            "no generated text, subtitles or watermark."
+        )
+    else:
+        prompt_suffix = (
+            "Keep the same subject identity, proportions, wardrobe and set layout. "
+            "Show one continuous visible action with natural prop contact, a readable physical reaction and subtle material movement. "
+            "Preserve the owner-selected visual medium. Use motivated practical lighting, tactile detail, a coherent camera move "
+            "and a restrained colour grade; no generated text, subtitles or watermark. "
+            "Maintain consistent framing and believable spatial relationships."
+        )
+    for i, beat in enumerate(beats):
+        if not isinstance(beat, dict):
+            continue
+        prompt = beat.get("video_prompt")
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt.split()) >= 55:
+            continue
+        expanded_prompt = f"{prompt.strip()} {prompt_suffix}"
+        expanded_words = len(expanded_prompt.split())
+        if len(expanded_prompt) > 1600 or not 55 <= expanded_words <= 180:
+            raise ValueError(
+                f"Beat {i+1} short video_prompt cannot be safely expanded within "
+                "the 55–180 word and 1600-character limits."
+            )
+        beat["video_prompt"] = expanded_prompt
+        log(
+            f"Structural repair: Beat {i+1} short video_prompt expanded with "
+            "grounded continuity and motion details; scene action unchanged."
+        )
 
     allowed_overlay_types = {"message", "note", "step", "contrast", "keyword"}
     overlay_aliases = {
@@ -787,6 +940,22 @@ def repair_concept_structure(concept: dict[str, Any]) -> dict[str, Any]:
                 log(
                     f"Structural repair: owner-locked Laddu Beat {i + 1} overlay "
                     "replaced with a distinct contextual clue."
+                )
+
+    # screen_text is a post-production caption, not model-generated footage text.
+    # If an editorial revision omits it, reuse the exact narration line only when it
+    # already fits the mobile-safe caption limit; otherwise the validator fails closed.
+    for i, beat in enumerate(beats):
+        if not isinstance(beat, dict):
+            continue
+        screen_text = beat.get("screen_text")
+        if not isinstance(screen_text, str) or not screen_text.strip():
+            voiceover = beat.get("voiceover")
+            if isinstance(voiceover, str) and voiceover.strip() and len(voiceover.strip()) <= 70:
+                beat["screen_text"] = voiceover.strip()
+                log(
+                    f"Structural repair: Beat {i+1} missing screen_text derived from "
+                    "the exact narration line for post-production captioning."
                 )
 
     invalid_lines = []
@@ -919,20 +1088,21 @@ def validate_concept_shape(concept: dict[str, Any]) -> None:
 def judge_concept(concept: dict[str, Any]) -> dict[str, Any]:
     system = (
         "You are an independent Hindi short-film story editor, dialogue doctor, "
-        "audience psychologist and photoreal AI-shot supervisor. Evaluate the story "
+        "audience psychologist and owner-style AI-shot supervisor. Evaluate the story "
         "as a human experience before evaluating production craft. Return JSON only. "
         "Reject generic motivation, forced sentiment, emotional manipulation, "
         "recycled twists, implausible behaviour and AI-artifact-prone prompts."
     )
-    prompt = f"""Evaluate this BINA SHOR KE Reel concept as a strict second-opinion editor:
+    prompt = f"""Evaluate this BINA SHOR KE Reel concept as a strict second-opinion editor.
+OWNER-LOCKED VISUAL STYLE: {os.getenv("BSK_VISUAL_STYLE", "").strip()}
 {json.dumps(concept, ensure_ascii=False)}
 
 Score every dimension from 1 to 5. In addition to craft, explicitly test whether a real person could recognise themselves in the situation, whether the emotion is earned by specific behaviour rather than stated, and whether the ending leaves a memorable human aftertaste without preaching.
-Required scores: hook_clarity, specificity, human_specificity, emotional_resonance, story_progression, payoff, readability, originality, creative_contribution_beyond_stock, visual_match, photoreal_prompt_quality, motion_feasibility, continuity_coherence, voiceover_rhythm, caption_quality, share_value, platform_safety.
+Required scores: hook_clarity, specificity, human_specificity, emotional_resonance, story_progression, payoff, readability, originality, creative_contribution_beyond_stock, visual_match, photoreal_prompt_quality, motion_feasibility, continuity_coherence, voiceover_rhythm, caption_quality, share_value, platform_safety. The legacy score name photoreal_prompt_quality means fidelity to the OWNER-LOCKED VISUAL STYLE above: when that brief requests visibly computer-animated volumetric 3D, reward unmistakable CG animation and penalize live-action photography. Do not default to photoreal live-action.
 
 Human-specificity test: at least one small, observable, non-generic detail should make the scene feel lived-in. Emotional-resonance test: the audience should infer a feeling from a choice, pause, object or consequence; do not reward tears, tragedy or melodrama by themselves. Dialogue test: read every Hindi line aloud mentally; flag essay-like syntax, unnatural translation, over-poetic language, repeated sentence rhythm, generic moral endings and lines that explain what the scene already shows. Depth test: the ending should change the meaning of an earlier detail or reveal a cost/choice, not merely announce a lesson.
 
-Visual test: every prompt must describe one visible action, physically plausible movement, coherent camera/lens, motivated light, tactile material details and continuity. Penalize impossible physics, unnecessary hand/face close-ups, inconsistent people/clothes, generated text, vague “cinematic 8K” filler and repeated shots.
+Visual test: every prompt must describe one visible action in the exact owner-selected style, physically plausible movement, coherent camera/lens, motivated light, tactile material details and continuity. For a stylized 3D brief, require clear computer-animated volumetric characters, CG materials and animated body acting; penalize live-action-looking footage, impossible physics, unnecessary hand/face close-ups, inconsistent people/clothes, generated text, vague “cinematic 8K” filler and repeated shots.
 
 Return JSON exactly in this shape:
 {{"scores":{{"hook_clarity":1,"specificity":1,"human_specificity":1,"emotional_resonance":1,"story_progression":1,"payoff":1,"readability":1,"originality":1,"creative_contribution_beyond_stock":1,"visual_match":1,"photoreal_prompt_quality":1,"motion_feasibility":1,"continuity_coherence":1,"voiceover_rhythm":1,"caption_quality":1,"share_value":1,"platform_safety":1}},"approved":true,"revision_notes":["..."],"main_risk":"...","human_truth":"one sentence describing the recognisable human truth, or state what is missing"}}
@@ -942,14 +1112,15 @@ Approve only if average >=4.2, human_specificity >=4, emotional_resonance >=4, o
 
 
 def revise_concept(concept: dict[str, Any], review: dict[str, Any], history: dict[str, Any], slot: datetime) -> dict[str, Any]:
+    novelty_history = novelty_history_for_owner_locked_replan(history)
     notes = review.get("revision_notes", []) if isinstance(review, dict) else []
-    prompt = f"""Revise this Reel using the specific editorial critique. Do not merely paraphrase it. Preserve the useful core only if original enough; replace the angle completely if needed. Return the full production JSON schema including share_reason, visual_bible, narrative_engine, emotional_aftertaste, human_detail, character_contradiction, cost_of_choice and every beat's voice_direction, video_prompt, overlay_type and overlay_text. Choose exactly one overlay_type from message, note, step, contrast, keyword. Every overlay adds context and must not repeat narration. Use exactly 6 beats; keep every voiceover line to 7–12 whitespace-separated Hindi words and the total narration to 45–72 words. Each video_prompt must be one physically plausible photoreal vertical shot with a single action, practical light, camera/lens language, natural imperfect texture, no generated text/logo/watermark, and continuity with visual_bible.
+    prompt = f"""Revise this Reel using the specific editorial critique. Do not merely paraphrase it. Preserve the useful core only if original enough; replace the angle completely if needed. Return the complete production JSON schema including share_reason, visual_bible, narrative_engine, emotional_aftertaste, human_detail, character_contradiction and cost_of_choice. For EVERY beat include voiceover, voice_direction, screen_text, visual_query, visual_direction, video_prompt, overlay_type and overlay_text; screen_text is required for post-production captions and must never be omitted. Choose exactly one overlay_type from message, note, step, contrast, keyword. Every overlay adds context and must not repeat narration. Use exactly 6 beats; keep every voiceover line to 7–12 whitespace-separated Hindi words and the total narration to 45–72 words. Each video_prompt must be 100–160 English words (hard validator bounds: 55–180 words and 1,600 characters) describing one physically plausible vertical shot in the exact OWNER-LOCKED VISUAL STYLE below, with a single action, practical light, camera/lens language, tactile material detail and continuity with visual_bible. If the owner style requests stylized 3D animation, describe unmistakably computer-animated volumetric CG characters and fluid body acting; do not turn it into live-action photography or photoreal live-action footage.
 OWNER-LOCKED STORY PREMISE (must preserve the same six-beat story and reveal): {os.getenv("BSK_STORY_BRIEF", "").strip()}
 OWNER-LOCKED VISUAL STYLE: {os.getenv("BSK_VISUAL_STYLE", "").strip()}
 CURRENT DRAFT: {json.dumps(concept, ensure_ascii=False)}
 REVIEW NOTES: {json.dumps(notes, ensure_ascii=False)}
 PRIMARY RISK: {str(review.get('main_risk',''))[:500]}
-RECENT TITLES/THEMES TO AVOID: {json.dumps([{ "title": x.get("title", ""), "theme": x.get("theme", "") } for x in history.get("topics", [])[-35:]], ensure_ascii=False)}
+RECENT TITLES/THEMES TO AVOID: {json.dumps([{ "title": x.get("title", ""), "theme": x.get("theme", "") } for x in novelty_history.get("topics", [])[-35:]], ensure_ascii=False)}
 Return one valid JSON object only."""
     revised = text_json("You are a senior editor rewriting original Hindi short-form content. Apply the critique directly. Output JSON only.", prompt, temperature=0.55)
     forced_title = os.getenv("BSK_STORY_TITLE", "").strip()
@@ -961,15 +1132,16 @@ Return one valid JSON object only."""
     revised["planned_publish_label"] = slot.strftime("%a %d %b, %I:%M %p IST")
     revised = repair_concept_structure(revised)
     validate_concept_shape(revised)
-    if topic_is_too_similar(str(revised.get("title", "")), str(revised.get("theme", "")), history.get("topics", [])):
+    if topic_is_too_similar(str(revised.get("title", "")), str(revised.get("theme", "")), novelty_history.get("topics", [])):
         raise ValueError("Revised concept is too similar to recent title/theme history.")
-    if human_detail_is_too_similar(str(revised.get("human_detail", "")), history.get("topics", [])):
+    if human_detail_is_too_similar(str(revised.get("human_detail", "")), novelty_history.get("topics", [])):
         raise ValueError("Revised concept repeats a recent distinctive human detail; choose a genuinely different lived-in anchor.")
     return revised
 
 
 def acquire_approved_concept(history: dict[str, Any], pillar: str, slot: datetime, index: int) -> tuple[dict[str, Any], dict[str, Any]]:
     """Draft, independently critique, apply targeted revisions once, then fail closed."""
+    novelty_history = novelty_history_for_owner_locked_replan(history)
     concept = None
     draft_failures: list[str] = []
     # Two bounded candidate attempts handle malformed/duplicate model output without looping forever.
@@ -980,9 +1152,9 @@ def acquire_approved_concept(history: dict[str, Any], pillar: str, slot: datetim
                 history, pillar, slot, index + candidate_attempt * 7,
                 correction_feedback=previous_feedback,
             )
-            if topic_is_too_similar(str(candidate.get("title", "")), str(candidate.get("theme", "")), history.get("topics", [])):
+            if topic_is_too_similar(str(candidate.get("title", "")), str(candidate.get("theme", "")), novelty_history.get("topics", [])):
                 raise ValueError("Recent title/theme similarity detected; choose a genuinely different story angle.")
-            if human_detail_is_too_similar(str(candidate.get("human_detail", "")), history.get("topics", [])):
+            if human_detail_is_too_similar(str(candidate.get("human_detail", "")), novelty_history.get("topics", [])):
                 raise ValueError("Recent lived-in story detail repeated; create a distinct human observation.")
             concept = candidate
             break
