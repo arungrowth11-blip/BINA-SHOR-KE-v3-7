@@ -42,6 +42,16 @@ class WorkflowConfigTests(unittest.TestCase):
         self.assertIn("hf_preflight = verify_hf_toolchain(saved_lock)", pipeline)
         self.assertLess(pipeline.index("hf_preflight = verify_hf_toolchain(saved_lock)"), pipeline.index("build_kaggle_kernel(manifest)"))
 
+    def test_poll_only_push_trigger_is_bound_to_existing_kaggle_job(self):
+        body = (ROOT / ".github" / "workflows" / "poll-gpu.yml").read_text(encoding="utf-8")
+        self.assertIn("repair/laddu-3d-openrouter-hf-preflight-20261130", body)
+        self.assertIn('"data/poll_existing_gpu_job.json"', body)
+        self.assertIn("Verify explicit poll-only request matches the saved GPU job", body)
+        self.assertIn("poll-finalize", body)
+        self.assertNotIn("plan-one", body)
+        launch = (ROOT / ".github" / "workflows" / "launch-laddu-reel.yml").read_text(encoding="utf-8")
+        self.assertIn("repair/laddu-3d-openrouter-hf-preflight-20261130", launch)
+
     def test_artifact_retention_is_reduced_after_secret_redaction_hardening(self):
         for name in ("launch-laddu-reel.yml", "poll-gpu.yml", "weekly-factory.yml"):
             body = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
