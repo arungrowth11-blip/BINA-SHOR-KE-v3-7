@@ -629,6 +629,57 @@ def topic_is_too_similar(title: str, theme: str, past_topics: list[dict[str, Any
     return False
 
 
+def novelty_history_for_owner_locked_replan(history: dict[str, Any]) -> dict[str, Any]:
+    """Exclude only this explicitly owner-locked story's terminal rejected attempt from novelty checks.
+
+    Normal generated content still sees the full recent history. A manually authorized
+    replan may repeat its exact locked title only when the matching history row records
+    a terminal QA rejection, no publication/approval, and a concrete prior job/reel id.
+    All unrelated topics and any previously approved/published version remain protected.
+    """
+    locked_title = os.getenv("BSK_STORY_TITLE", "").strip()
+    locked_brief = os.getenv("BSK_STORY_BRIEF", "").strip()
+    if not locked_title or not locked_brief:
+        return history
+
+    locked_title_norm = normalize_for_similarity(locked_title)
+    topics = history.get("topics", [])
+    if not isinstance(topics, list):
+        return history
+
+    retained: list[dict[str, Any]] = []
+    excluded = 0
+    for item in topics:
+        if not isinstance(item, dict):
+            retained.append(item)
+            continue
+        same_locked_title = (
+            normalize_for_similarity(str(item.get("title", ""))) == locked_title_norm
+        )
+        terminal_unpublished_rejection = (
+            item.get("status") == "qa_rejected_not_published"
+            and item.get("qa_passed") is False
+            and item.get("owner_approved") is not True
+            and bool(str(item.get("job_id", "")).strip())
+            and bool(str(item.get("reel_id", "")).strip())
+        )
+        if same_locked_title and terminal_unpublished_rejection:
+            excluded += 1
+        else:
+            retained.append(item)
+
+    if not excluded:
+        return history
+    filtered = dict(history)
+    filtered["topics"] = retained
+    log(
+        "Owner-locked replan novelty scope: excluded "
+        f"{excluded} matching terminal QA-rejected, unpublished attempt(s); "
+        "all unrelated and approved history remains active."
+    )
+    return filtered
+
+
 def human_detail_is_too_similar(detail: str, past_topics: list[dict[str, Any]], lookback: int = 12) -> bool:
     """Catch obvious repeats of a distinctive lived-in story anchor without overclaiming semantic similarity."""
     candidate = normalize_for_similarity(detail)
@@ -646,7 +697,8 @@ def human_detail_is_too_similar(detail: str, past_topics: list[dict[str, Any]], 
 def generate_concept(
     history: dict[str, Any], pillar: str, slot: datetime, index: int, correction_feedback: str = ""
 ) -> dict[str, Any]:
-    recent_topics = history.get("topics", [])[-35:]
+    novelty_history = novelty_history_for_owner_locked_replan(history)
+    recent_topics = novelty_history.get("topics", [])[-35:]
     recent_titles = [x.get("title", "") for x in recent_topics]
     recent_themes = [x.get("theme", "") for x in recent_topics]
     observed_performance = performance_context(history)
@@ -942,6 +994,7 @@ Approve only if average >=4.2, human_specificity >=4, emotional_resonance >=4, o
 
 
 def revise_concept(concept: dict[str, Any], review: dict[str, Any], history: dict[str, Any], slot: datetime) -> dict[str, Any]:
+    novelty_history = novelty_history_for_owner_locked_replan(history)
     notes = review.get("revision_notes", []) if isinstance(review, dict) else []
     prompt = f"""Revise this Reel using the specific editorial critique. Do not merely paraphrase it. Preserve the useful core only if original enough; replace the angle completely if needed. Return the full production JSON schema including share_reason, visual_bible, narrative_engine, emotional_aftertaste, human_detail, character_contradiction, cost_of_choice and every beat's voice_direction, video_prompt, overlay_type and overlay_text. Choose exactly one overlay_type from message, note, step, contrast, keyword. Every overlay adds context and must not repeat narration. Use exactly 6 beats; keep every voiceover line to 7–12 whitespace-separated Hindi words and the total narration to 45–72 words. Each video_prompt must be one physically plausible photoreal vertical shot with a single action, practical light, camera/lens language, natural imperfect texture, no generated text/logo/watermark, and continuity with visual_bible.
 OWNER-LOCKED STORY PREMISE (must preserve the same six-beat story and reveal): {os.getenv("BSK_STORY_BRIEF", "").strip()}
@@ -949,7 +1002,7 @@ OWNER-LOCKED VISUAL STYLE: {os.getenv("BSK_VISUAL_STYLE", "").strip()}
 CURRENT DRAFT: {json.dumps(concept, ensure_ascii=False)}
 REVIEW NOTES: {json.dumps(notes, ensure_ascii=False)}
 PRIMARY RISK: {str(review.get('main_risk',''))[:500]}
-RECENT TITLES/THEMES TO AVOID: {json.dumps([{ "title": x.get("title", ""), "theme": x.get("theme", "") } for x in history.get("topics", [])[-35:]], ensure_ascii=False)}
+RECENT TITLES/THEMES TO AVOID: {json.dumps([{ "title": x.get("title", ""), "theme": x.get("theme", "") } for x in novelty_history.get("topics", [])[-35:]], ensure_ascii=False)}
 Return one valid JSON object only."""
     revised = text_json("You are a senior editor rewriting original Hindi short-form content. Apply the critique directly. Output JSON only.", prompt, temperature=0.55)
     forced_title = os.getenv("BSK_STORY_TITLE", "").strip()
@@ -961,15 +1014,16 @@ Return one valid JSON object only."""
     revised["planned_publish_label"] = slot.strftime("%a %d %b, %I:%M %p IST")
     revised = repair_concept_structure(revised)
     validate_concept_shape(revised)
-    if topic_is_too_similar(str(revised.get("title", "")), str(revised.get("theme", "")), history.get("topics", [])):
+    if topic_is_too_similar(str(revised.get("title", "")), str(revised.get("theme", "")), novelty_history.get("topics", [])):
         raise ValueError("Revised concept is too similar to recent title/theme history.")
-    if human_detail_is_too_similar(str(revised.get("human_detail", "")), history.get("topics", [])):
+    if human_detail_is_too_similar(str(revised.get("human_detail", "")), novelty_history.get("topics", [])):
         raise ValueError("Revised concept repeats a recent distinctive human detail; choose a genuinely different lived-in anchor.")
     return revised
 
 
 def acquire_approved_concept(history: dict[str, Any], pillar: str, slot: datetime, index: int) -> tuple[dict[str, Any], dict[str, Any]]:
     """Draft, independently critique, apply targeted revisions once, then fail closed."""
+    novelty_history = novelty_history_for_owner_locked_replan(history)
     concept = None
     draft_failures: list[str] = []
     # Two bounded candidate attempts handle malformed/duplicate model output without looping forever.
@@ -980,9 +1034,9 @@ def acquire_approved_concept(history: dict[str, Any], pillar: str, slot: datetim
                 history, pillar, slot, index + candidate_attempt * 7,
                 correction_feedback=previous_feedback,
             )
-            if topic_is_too_similar(str(candidate.get("title", "")), str(candidate.get("theme", "")), history.get("topics", [])):
+            if topic_is_too_similar(str(candidate.get("title", "")), str(candidate.get("theme", "")), novelty_history.get("topics", [])):
                 raise ValueError("Recent title/theme similarity detected; choose a genuinely different story angle.")
-            if human_detail_is_too_similar(str(candidate.get("human_detail", "")), history.get("topics", [])):
+            if human_detail_is_too_similar(str(candidate.get("human_detail", "")), novelty_history.get("topics", [])):
                 raise ValueError("Recent lived-in story detail repeated; create a distinct human observation.")
             concept = candidate
             break
