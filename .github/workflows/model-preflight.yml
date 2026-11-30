@@ -30,6 +30,22 @@ jobs:
       - name: Verify every locked Hugging Face metadata and resolve URL
         run: python scripts/hf_model_preflight.py --lock data/toolchain_lock.json --json-output data/hf_preflight_report.json
 
+      - name: Verify OpenRouter key presence without revealing the value
+        shell: bash
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          BSK_OPENROUTER_FREE_ONLY: "true"
+        run: |
+          python - <<'PY'
+          import os
+          present = bool(os.getenv("OPENROUTER_API_KEY", "").strip())
+          print("OPENROUTER_API_KEY: present" if present else "OPENROUTER_API_KEY: missing")
+          if not present:
+              raise SystemExit("OPENROUTER_API_KEY is required for production; no API request or GPU dispatch was attempted.")
+          if os.getenv("BSK_OPENROUTER_FREE_ONLY", "").strip().lower() != "true":
+              raise SystemExit("BSK_OPENROUTER_FREE_ONLY must be true; no API request or GPU dispatch was attempted.")
+          PY
+
       - name: Install CPU-only test dependencies
         run: |
           python -m pip install --disable-pip-version-check -r requirements.txt
