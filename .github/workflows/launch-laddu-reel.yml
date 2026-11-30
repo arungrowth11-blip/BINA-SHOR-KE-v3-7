@@ -2,7 +2,7 @@ name: BINA SHOR KE — Owner-Directed Laddu Reel
 
 on:
   push:
-    branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130, repair/strict-qa-ocr-audio-laddu-20261130]
+    branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130, repair/strict-qa-ocr-audio-laddu-20261130, repair/laddu-3d-openrouter-hf-preflight-20261130]
     paths:
       - "data/launch_laddu_reel.json"
   pull_request:
