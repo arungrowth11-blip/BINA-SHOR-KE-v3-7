@@ -85,9 +85,18 @@ class P0ReliabilityIntegrationTests(unittest.TestCase):
                 "qa_passed": True, "telegram_delivered": True,
             }]}), encoding="utf-8")
             lock_path = base / "toolchain_lock.json"
-            lock_path.write_text(json.dumps({"gpu_benchmark": {
-                "qualified": True, "estimated_3_reel_hours": 6.0
-            }}), encoding="utf-8")
+            lock_path.write_text(json.dumps({
+                "status": "locked",
+                "comfyui_commit": "a" * 40,
+                "comfyui_gguf_commit": "b" * 40,
+                "model_revisions": {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40},
+                "model_sources": {
+                    "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+                    "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+                    "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+                },
+                "gpu_benchmark": {"qualified": True, "estimated_3_reel_hours": 6.0},
+            }), encoding="utf-8")
 
             def simulate_telegram_approval(_history):
                 fresh = producer.load_history()
@@ -103,6 +112,7 @@ class P0ReliabilityIntegrationTests(unittest.TestCase):
                  patch.object(studio_pipeline.producer, "require_env"), \
                  patch.object(studio_pipeline, "configure_kaggle_cli"), \
                  patch.object(studio_pipeline.producer, "process_telegram_feedback", side_effect=simulate_telegram_approval), \
+                 patch.object(studio_pipeline, "verify_hf_toolchain", return_value=[{"component": "unet"}, {"component": "clip"}, {"component": "vae"}]), \
                  patch.object(studio_pipeline.producer, "next_post_slots", side_effect=RuntimeError("AFTER_WEEKLY_GATE")):
                 with self.assertRaisesRegex(RuntimeError, "AFTER_WEEKLY_GATE"):
                     studio_pipeline.plan_week(3)
@@ -119,6 +129,11 @@ class P0ReliabilityIntegrationTests(unittest.TestCase):
                 "comfyui_commit": "a" * 40,
                 "comfyui_gguf_commit": "b" * 40,
                 "model_revisions": {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40},
+                "model_sources": {
+                    "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+                    "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+                    "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+                },
                 "runtime_packages": {"torch": "2.x"},
                 "total_elapsed_seconds": 1800,
                 "scenes": [{"generation_elapsed_seconds": 120} for _ in range(5)],
