@@ -841,6 +841,22 @@ def repair_concept_structure(concept: dict[str, Any]) -> dict[str, Any]:
                     "replaced with a distinct contextual clue."
                 )
 
+    # screen_text is a post-production caption, not model-generated footage text.
+    # If an editorial revision omits it, reuse the exact narration line only when it
+    # already fits the mobile-safe caption limit; otherwise the validator fails closed.
+    for i, beat in enumerate(beats):
+        if not isinstance(beat, dict):
+            continue
+        screen_text = beat.get("screen_text")
+        if not isinstance(screen_text, str) or not screen_text.strip():
+            voiceover = beat.get("voiceover")
+            if isinstance(voiceover, str) and voiceover.strip() and len(voiceover.strip()) <= 70:
+                beat["screen_text"] = voiceover.strip()
+                log(
+                    f"Structural repair: Beat {i+1} missing screen_text derived from "
+                    "the exact narration line for post-production captioning."
+                )
+
     invalid_lines = []
     for i, beat in enumerate(beats):
         if not isinstance(beat, dict):
@@ -971,20 +987,21 @@ def validate_concept_shape(concept: dict[str, Any]) -> None:
 def judge_concept(concept: dict[str, Any]) -> dict[str, Any]:
     system = (
         "You are an independent Hindi short-film story editor, dialogue doctor, "
-        "audience psychologist and photoreal AI-shot supervisor. Evaluate the story "
+        "audience psychologist and owner-style AI-shot supervisor. Evaluate the story "
         "as a human experience before evaluating production craft. Return JSON only. "
         "Reject generic motivation, forced sentiment, emotional manipulation, "
         "recycled twists, implausible behaviour and AI-artifact-prone prompts."
     )
-    prompt = f"""Evaluate this BINA SHOR KE Reel concept as a strict second-opinion editor:
+    prompt = f"""Evaluate this BINA SHOR KE Reel concept as a strict second-opinion editor.
+OWNER-LOCKED VISUAL STYLE: {os.getenv("BSK_VISUAL_STYLE", "").strip()}
 {json.dumps(concept, ensure_ascii=False)}
 
 Score every dimension from 1 to 5. In addition to craft, explicitly test whether a real person could recognise themselves in the situation, whether the emotion is earned by specific behaviour rather than stated, and whether the ending leaves a memorable human aftertaste without preaching.
-Required scores: hook_clarity, specificity, human_specificity, emotional_resonance, story_progression, payoff, readability, originality, creative_contribution_beyond_stock, visual_match, photoreal_prompt_quality, motion_feasibility, continuity_coherence, voiceover_rhythm, caption_quality, share_value, platform_safety.
+Required scores: hook_clarity, specificity, human_specificity, emotional_resonance, story_progression, payoff, readability, originality, creative_contribution_beyond_stock, visual_match, photoreal_prompt_quality, motion_feasibility, continuity_coherence, voiceover_rhythm, caption_quality, share_value, platform_safety. The legacy score name photoreal_prompt_quality means fidelity to the OWNER-LOCKED VISUAL STYLE above: when that brief requests visibly computer-animated volumetric 3D, reward unmistakable CG animation and penalize live-action photography. Do not default to photoreal live-action.
 
 Human-specificity test: at least one small, observable, non-generic detail should make the scene feel lived-in. Emotional-resonance test: the audience should infer a feeling from a choice, pause, object or consequence; do not reward tears, tragedy or melodrama by themselves. Dialogue test: read every Hindi line aloud mentally; flag essay-like syntax, unnatural translation, over-poetic language, repeated sentence rhythm, generic moral endings and lines that explain what the scene already shows. Depth test: the ending should change the meaning of an earlier detail or reveal a cost/choice, not merely announce a lesson.
 
-Visual test: every prompt must describe one visible action, physically plausible movement, coherent camera/lens, motivated light, tactile material details and continuity. Penalize impossible physics, unnecessary hand/face close-ups, inconsistent people/clothes, generated text, vague “cinematic 8K” filler and repeated shots.
+Visual test: every prompt must describe one visible action in the exact owner-selected style, physically plausible movement, coherent camera/lens, motivated light, tactile material details and continuity. For a stylized 3D brief, require clear computer-animated volumetric characters, CG materials and animated body acting; penalize live-action-looking footage, impossible physics, unnecessary hand/face close-ups, inconsistent people/clothes, generated text, vague “cinematic 8K” filler and repeated shots.
 
 Return JSON exactly in this shape:
 {{"scores":{{"hook_clarity":1,"specificity":1,"human_specificity":1,"emotional_resonance":1,"story_progression":1,"payoff":1,"readability":1,"originality":1,"creative_contribution_beyond_stock":1,"visual_match":1,"photoreal_prompt_quality":1,"motion_feasibility":1,"continuity_coherence":1,"voiceover_rhythm":1,"caption_quality":1,"share_value":1,"platform_safety":1}},"approved":true,"revision_notes":["..."],"main_risk":"...","human_truth":"one sentence describing the recognisable human truth, or state what is missing"}}
@@ -996,7 +1013,7 @@ Approve only if average >=4.2, human_specificity >=4, emotional_resonance >=4, o
 def revise_concept(concept: dict[str, Any], review: dict[str, Any], history: dict[str, Any], slot: datetime) -> dict[str, Any]:
     novelty_history = novelty_history_for_owner_locked_replan(history)
     notes = review.get("revision_notes", []) if isinstance(review, dict) else []
-    prompt = f"""Revise this Reel using the specific editorial critique. Do not merely paraphrase it. Preserve the useful core only if original enough; replace the angle completely if needed. Return the full production JSON schema including share_reason, visual_bible, narrative_engine, emotional_aftertaste, human_detail, character_contradiction, cost_of_choice and every beat's voice_direction, video_prompt, overlay_type and overlay_text. Choose exactly one overlay_type from message, note, step, contrast, keyword. Every overlay adds context and must not repeat narration. Use exactly 6 beats; keep every voiceover line to 7–12 whitespace-separated Hindi words and the total narration to 45–72 words. Each video_prompt must be one physically plausible photoreal vertical shot with a single action, practical light, camera/lens language, natural imperfect texture, no generated text/logo/watermark, and continuity with visual_bible.
+    prompt = f"""Revise this Reel using the specific editorial critique. Do not merely paraphrase it. Preserve the useful core only if original enough; replace the angle completely if needed. Return the complete production JSON schema including share_reason, visual_bible, narrative_engine, emotional_aftertaste, human_detail, character_contradiction and cost_of_choice. For EVERY beat include voiceover, voice_direction, screen_text, visual_query, visual_direction, video_prompt, overlay_type and overlay_text; screen_text is required for post-production captions and must never be omitted. Choose exactly one overlay_type from message, note, step, contrast, keyword. Every overlay adds context and must not repeat narration. Use exactly 6 beats; keep every voiceover line to 7–12 whitespace-separated Hindi words and the total narration to 45–72 words. Each video_prompt must be one physically plausible vertical shot in the exact OWNER-LOCKED VISUAL STYLE below, with a single action, practical light, camera/lens language, tactile material detail and continuity with visual_bible. If the owner style requests stylized 3D animation, describe unmistakably computer-animated volumetric CG characters and fluid body acting; do not turn it into live-action photography or photoreal live-action footage.
 OWNER-LOCKED STORY PREMISE (must preserve the same six-beat story and reveal): {os.getenv("BSK_STORY_BRIEF", "").strip()}
 OWNER-LOCKED VISUAL STYLE: {os.getenv("BSK_VISUAL_STYLE", "").strip()}
 CURRENT DRAFT: {json.dumps(concept, ensure_ascii=False)}
