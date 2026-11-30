@@ -367,6 +367,23 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertEqual(repaired["beats"][0]["screen_text"], expected)
         producer.validate_concept_shape(repaired)
 
+    def test_structural_repair_expands_short_3d_video_prompt_without_ai_call(self):
+        concept = self.sample_concept()
+        short_prompt = "Stylized 3D shot of Kamla placing twenty laddus into a steel tin in a warm Indian kitchen."
+        concept["beats"][0]["video_prompt"] = short_prompt
+        with patch.dict(os.environ, {
+            "BSK_VISUAL_STYLE": "fully volumetric stylized-realistic 3D animated family-comedy film",
+        }), patch.object(producer, "text_json") as mocked:
+            repaired = producer.repair_concept_structure(concept)
+        prompt = repaired["beats"][0]["video_prompt"]
+        self.assertTrue(prompt.startswith(short_prompt))
+        self.assertGreaterEqual(len(prompt.split()), 55)
+        self.assertLessEqual(len(prompt.split()), 180)
+        self.assertLessEqual(len(prompt), 1600)
+        self.assertIn("fully volumetric stylized-realistic 3D CG characters", prompt)
+        producer.validate_concept_shape(repaired)
+        mocked.assert_not_called()
+
     def test_revise_concept_prompt_requires_screen_text_and_preserves_owner_3d_style(self):
         concept = self.sample_concept()
         concept["pillar"] = "micro_story"
@@ -390,6 +407,8 @@ class FactoryLogicTests(unittest.TestCase):
             )
         self.assertIn("screen_text", captured["prompt"])
         self.assertIn("must never be omitted", captured["prompt"])
+        self.assertIn("100–160 English words", captured["prompt"])
+        self.assertIn("hard validator bounds: 55–180 words", captured["prompt"])
         self.assertIn(style, captured["prompt"])
         self.assertIn("do not turn it into live-action photography", captured["prompt"])
         self.assertEqual(revised["title"], "बीस लड्डुओं का चोर")
