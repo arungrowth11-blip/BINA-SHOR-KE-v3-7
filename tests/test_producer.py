@@ -178,6 +178,61 @@ class FactoryLogicTests(unittest.TestCase):
         cooldown.assert_called_once()
         self.assertAlmostEqual(sleep.call_args.args[0], 5.7725)
 
+    def test_independent_review_retries_after_31_second_groq_rate_limit_hint(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 31.229999999s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "groq_json", side_effect=[error, {"critic": "groq"}]) as groq,
+            patch.object(producer, "_provider_failure_cooldown"),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.independent_review_json("system", "prompt")
+        self.assertEqual(result["critic"], "groq")
+        self.assertEqual(groq.call_count, 2)
+        self.assertAlmostEqual(sleep.call_args.args[0], 31.729999999)
+
+    def test_text_router_retries_after_31_second_groq_rate_limit_hint(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 31.229999999s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "groq_json", side_effect=[error, {"writer": "groq"}]) as groq,
+            patch.object(producer, "_provider_failure_cooldown"),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.text_json("system", "prompt")
+        self.assertEqual(result["writer"], "groq")
+        self.assertEqual(groq.call_count, 2)
+        self.assertAlmostEqual(sleep.call_args.args[0], 31.729999999)
+
+    def test_text_router_recovers_after_three_bounded_tpm_resets(self):
+        errors = [
+            RuntimeError("Groq HTTP 429: Please try again in 4.3s."),
+            RuntimeError("Groq HTTP 429: Please try again in 25.7s."),
+            RuntimeError("Groq HTTP 429: Please try again in 31.229999999s."),
+        ]
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "groq_json", side_effect=errors + [{"writer": "groq"}]) as groq,
+            patch.object(producer, "_provider_failure_cooldown"),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.text_json("system", "prompt")
+        self.assertEqual(result["writer"], "groq")
+        self.assertEqual(groq.call_count, 4)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [4.8, 26.2, 31.729999999])
+
     def test_text_router_does_not_wait_for_long_quota_reset(self):
         error = RuntimeError("Groq HTTP 429: Please try again in 120s.")
         with (

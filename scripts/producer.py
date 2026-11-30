@@ -73,6 +73,8 @@ _LAST_TEXT_PROVIDER_USED: str | None = None
 # already exhausted quota or is returning transient server/network failures.
 _PROVIDER_COOLDOWN_UNTIL: dict[str, float] = {}
 _PROVIDER_DISABLED_THIS_RUN: set[str] = set()
+# Treat explicit sub-minute TPM resets as retryable; longer quota windows stay fail-closed.
+MAX_SHORT_PROVIDER_RETRY_SECONDS = 60.0
 
 # Broad Hindi-speaking audience, but one recognizable brand promise.
 # Long-run mix: 60% human stories, 25% cinematic reveals/moments, 15% broadly useful everyday insight.
@@ -434,7 +436,7 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
         raise RuntimeError("No text AI provider is configured. Add Gemini/Groq or an explicitly free-only OpenRouter key; Mistral and Cloudflare remain opt-in.")
 
     failures = []
-    max_short_retry_rounds = 2
+    max_short_retry_rounds = 3
     for retry_round in range(max_short_retry_rounds + 1):
         order = _text_provider_order(prefer_independent=False)
         if not order:
@@ -450,7 +452,7 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
             except Exception as exc:
                 failures.append(f"{name}: {str(exc)[:350]}")
                 retry_after = _provider_retry_after_seconds(exc)
-                if retry_after is not None and 0 <= retry_after <= 30:
+                if retry_after is not None and 0 <= retry_after <= MAX_SHORT_PROVIDER_RETRY_SECONDS:
                     short_retry_hints.append(retry_after)
                 _provider_failure_cooldown(name, exc)
                 log(f"Text provider {name} failed: {str(exc)[:240]}")
@@ -459,7 +461,7 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
         # wait through a daily quota window, and never substitute a paid provider.
         if retry_round >= max_short_retry_rounds or not short_retry_hints:
             break
-        wait_seconds = min(30.0, max(1.0, min(short_retry_hints) + 0.5))
+        wait_seconds = min(MAX_SHORT_PROVIDER_RETRY_SECONDS, max(1.0, min(short_retry_hints) + 0.5))
         log(
             f"Text generation waiting {wait_seconds:.1f}s for an explicit free-provider "
             f"rate-limit reset; bounded retry {retry_round + 1}/{max_short_retry_rounds}."
@@ -472,7 +474,7 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
 def independent_review_json(system: str, user_prompt: str, temperature: float = 0.2, timeout: int = 120) -> dict[str, Any]:
     """Prefer an independent free model; honour short rate-limit resets with bounded retries."""
     failures = []
-    max_short_retry_rounds = 2
+    max_short_retry_rounds = 3
     for retry_round in range(max_short_retry_rounds + 1):
         order = _text_provider_order(prefer_independent=True)
         # A real second opinion should come from a different provider than the author where possible.
@@ -493,7 +495,7 @@ def independent_review_json(system: str, user_prompt: str, temperature: float = 
             except Exception as exc:
                 failures.append(f"{name}: {str(exc)[:300]}")
                 retry_after = _provider_retry_after_seconds(exc)
-                if retry_after is not None and 0 <= retry_after <= 30:
+                if retry_after is not None and 0 <= retry_after <= MAX_SHORT_PROVIDER_RETRY_SECONDS:
                     short_retry_hints.append(retry_after)
                 _provider_failure_cooldown(name, exc)
                 log(f"Editorial critic provider {name} failed: {str(exc)[:220]}")
@@ -504,7 +506,7 @@ def independent_review_json(system: str, user_prompt: str, temperature: float = 
         # circuit breaker can admit only providers whose cooldown has actually expired.
         if retry_round >= max_short_retry_rounds or not short_retry_hints:
             break
-        wait_seconds = min(30.0, max(1.0, min(short_retry_hints) + 0.5))
+        wait_seconds = min(MAX_SHORT_PROVIDER_RETRY_SECONDS, max(1.0, min(short_retry_hints) + 0.5))
         log(f"Editorial critic waiting {wait_seconds:.1f}s for an explicit free-provider rate-limit reset; bounded retry {retry_round + 1}/{max_short_retry_rounds}.")
         time.sleep(wait_seconds)
 
