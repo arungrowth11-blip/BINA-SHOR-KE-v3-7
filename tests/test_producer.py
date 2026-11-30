@@ -316,6 +316,131 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertTrue(producer.topic_is_too_similar("एक सीमा की कीमत", "एक अलग शुरुआत", history))
         self.assertFalse(producer.topic_is_too_similar("बारिश में एक पुरानी आदत", "चाय और खिड़की के पास अकेलापन", history))
 
+    def test_owner_locked_replan_excludes_only_matching_terminal_rejected_attempt(self):
+        history = {
+            "topics": [
+                {
+                    "title": "बीस लड्डुओं का चोर",
+                    "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+                    "status": "qa_rejected_not_published",
+                    "qa_passed": False,
+                    "owner_approved": False,
+                    "job_id": "20261130_052924",
+                    "reel_id": "reel_01_052924",
+                },
+                {
+                    "title": "सूखी छतरी",
+                    "theme": "दो दोस्तों के बीच अनकही दूरी।",
+                    "status": "qa_rejected_not_published",
+                    "qa_passed": False,
+                    "job_id": "20261031_115742",
+                    "reel_id": "reel_01_old",
+                },
+                {
+                    "title": "बीस लड्डुओं का चोर",
+                    "theme": "एक पूर्व स्वीकृत और प्रकाशित कहानी।",
+                    "status": "published",
+                    "qa_passed": True,
+                    "owner_approved": True,
+                    "job_id": "old-approved-job",
+                    "reel_id": "old-approved-reel",
+                },
+            ]
+        }
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Owner-locked six-beat family mystery with Kamla, Riya, Sonu and Bauji.",
+        }):
+            filtered = producer.novelty_history_for_owner_locked_replan(history)
+        self.assertEqual(len(filtered["topics"]), 2)
+        self.assertEqual(filtered["topics"][0]["title"], "सूखी छतरी")
+        self.assertEqual(filtered["topics"][1]["status"], "published")
+
+    def test_owner_locked_replan_allows_only_same_rejected_story_and_keeps_other_duplicate_guard(self):
+        old_locked = {
+            "title": "बीस लड्डुओं का चोर",
+            "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+            "status": "qa_rejected_not_published",
+            "qa_passed": False,
+            "owner_approved": False,
+            "job_id": "20261130_052924",
+            "reel_id": "reel_01_052924",
+        }
+        unrelated = {
+            "title": "एक सीमा की कीमत",
+            "theme": "एक व्यक्ति हमेशा मदद करता है और लोग इसे अपना हक समझ लेते हैं।",
+            "status": "published",
+            "qa_passed": True,
+            "owner_approved": True,
+        }
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Owner-locked six-beat family mystery.",
+        }):
+            filtered = producer.novelty_history_for_owner_locked_replan({"topics": [old_locked, unrelated]})
+        self.assertFalse(producer.topic_is_too_similar(
+            "बीस लड्डुओं का चोर",
+            old_locked["theme"],
+            filtered["topics"],
+        ))
+        self.assertTrue(producer.topic_is_too_similar(
+            "एक सीमा की कीमत",
+            "कोई अलग थीम",
+            filtered["topics"],
+        ))
+
+    def test_acquire_approved_concept_accepts_explicit_replan_after_its_own_qa_rejection(self):
+        prior = {
+            "title": "बीस लड्डुओं का चोर",
+            "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+            "status": "qa_rejected_not_published",
+            "qa_passed": False,
+            "owner_approved": False,
+            "job_id": "20261130_052924",
+            "reel_id": "reel_01_052924",
+        }
+        candidate = self.sample_concept()
+        candidate["title"] = "बीस लड्डुओं का चोर"
+        candidate["theme"] = prior["theme"]
+        candidate["human_detail"] = "बाऊजी हर मिठाई की गिनती चश्मा उतारकर करते हैं"
+        scores = {
+            key: 5 for key in (
+                "hook_clarity", "specificity", "human_specificity", "emotional_resonance",
+                "story_progression", "payoff", "readability", "originality",
+                "creative_contribution_beyond_stock", "visual_match", "photoreal_prompt_quality",
+                "motion_feasibility", "continuity_coherence", "voiceover_rhythm",
+                "caption_quality", "share_value", "platform_safety",
+            )
+        }
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Owner-locked six-beat family mystery.",
+        }), patch.object(producer, "generate_concept", return_value=candidate), patch.object(
+            producer, "judge_concept", return_value={"approved": True, "scores": scores, "revision_notes": []}
+        ):
+            concept, review = producer.acquire_approved_concept(
+                {"topics": [prior], "generated_count": 1}, "micro_story",
+                producer.datetime.now(producer.TZ), 0
+            )
+        self.assertEqual(concept["title"], "बीस लड्डुओं का चोर")
+        self.assertTrue(concept["editorial_review"]["approved"])
+        self.assertTrue(review["approved"])
+
+    def test_rejected_story_remains_a_duplicate_without_explicit_owner_lock(self):
+        prior = {
+            "title": "बीस लड्डुओं का चोर",
+            "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+            "status": "qa_rejected_not_published",
+            "qa_passed": False,
+            "owner_approved": False,
+            "job_id": "20261130_052924",
+            "reel_id": "reel_01_052924",
+        }
+        with patch.dict(os.environ, {}, clear=True):
+            filtered = producer.novelty_history_for_owner_locked_replan({"topics": [prior]})
+        self.assertEqual(filtered["topics"], [prior])
+        self.assertTrue(producer.topic_is_too_similar("बीस लड्डुओं का चोर", prior["theme"], filtered["topics"]))
+
     def test_caption_discloses_fiction_only_for_story_pillars(self):
         story = {"pillar": "micro_story", "caption": "एक छोटी कहानी।", "hashtags": ["#BinaShorKe"]}
         lifestyle = {"pillar": "useful_lifestyle", "caption": "कपड़ों का सही fit चुनें।", "hashtags": ["#BinaShorKe"]}
