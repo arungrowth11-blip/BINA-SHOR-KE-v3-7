@@ -2,7 +2,7 @@ name: BINA SHOR KE — Owner-Directed Laddu Reel
 
 on:
   push:
-    branches: [main, repair/wan22-hf-revision-lock-20261130]
+    branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130, repair/strict-qa-ocr-audio-laddu-20261130]
     paths:
       - "data/launch_laddu_reel.json"
   pull_request:
@@ -58,7 +58,7 @@ jobs:
       - name: Install FFmpeg, fonts and free-tier dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra tesseract-ocr tesseract-ocr-hin
           ffmpeg -filters 2>/dev/null | grep -q subtitles
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m pip install --disable-pip-version-check -r requirements-asr.txt
@@ -137,8 +137,8 @@ jobs:
                       or state.get("archived_job_status") not in {"gpu_failed", "finalize_failed", "qa_rejected"}
                       or recorded_terminal not in {"COMPLETE", "ERROR", "CANCELLED"}):
                   raise SystemExit("Archived pending state lacks matching terminal evidence; refusing to dispatch.")
-              if any(reel.get("delivery_status") == "delivered" for reel in state.get("reels", []) if isinstance(reel, dict)):
-                  raise SystemExit("Archived job contains a delivered Reel; refusing to launch another one.")
+              if any(reel.get("qa_passed") is True or reel.get("owner_approved") is True for reel in state.get("reels", []) if isinstance(reel, dict)):
+                  raise SystemExit("Archived job already passed QA or received owner approval; refusing a duplicate launch.")
               kernel_id = str(state.get("kaggle_kernel_id", "")).strip()
               if not kernel_id:
                   raise SystemExit("Archived job has no Kaggle kernel id; refusing to dispatch.")
@@ -152,8 +152,8 @@ jobs:
           if not isinstance(manifest, dict) or manifest.get("job_id") != job_id or not manifest.get("reels"):
               raise SystemExit("Pending manifest is incomplete or does not match the job id; refusing to start a fresh GPU job.")
           reels = state.get("reels") if isinstance(state.get("reels"), list) else []
-          if any(reel.get("delivery_status") == "delivered" for reel in reels if isinstance(reel, dict)):
-              raise SystemExit("A Reel from the pending job was already delivered; refusing to archive/re-dispatch the manifest.")
+          if any(reel.get("qa_passed") is True or reel.get("owner_approved") is True for reel in reels if isinstance(reel, dict)):
+              raise SystemExit("A Reel from the pending job already passed QA or received owner approval; refusing duplicate dispatch.")
           kernel_id = str(state.get("kaggle_kernel_id", "")).strip()
           if not kernel_id:
               raise SystemExit("Pending job has no Kaggle kernel id; refusing to start a second GPU job.")
@@ -222,6 +222,22 @@ jobs:
                   print(f"REEL_DELIVERED title={latest['reels'][0].get('title')} elapsed={elapsed//3600:02d}:{(elapsed%3600)//60:02d}:{elapsed%60:02d} (HH:MM:SS)")
                   break
               latest_status = latest.get("status")
+              if latest_status == "finalize_failed":
+                  error_text = str(latest.get("finalize_error", "")).lower()
+                  retry_count = int(latest.get("retry_finalization_count", 0) or 0)
+                  if "rendered-frame visual qa did not complete" in error_text and retry_count < 1:
+                      print("Visual QA had a transient incomplete response. Reusing the same COMPLETE Kaggle output for one bounded retry-finalize; no GPU dispatch.")
+                      retry_result = subprocess.run([sys.executable, "scripts/studio_pipeline.py", "retry-finalize"], text=True)
+                      latest = json.loads(pending_path.read_text(encoding="utf-8"))
+                      latest_status = latest.get("status")
+                      if latest_status == "delivered":
+                          start = datetime.fromisoformat(latest.get("requested_at_ist") or latest["created_at_ist"])
+                          end = datetime.fromisoformat(latest.get("completed_at_ist") or latest.get("delivery_completed_at_ist") or latest["created_at_ist"])
+                          elapsed = max(0, int((end - start).total_seconds()))
+                          print(f"REEL_DELIVERED title={latest['reels'][0].get('title')} elapsed={elapsed//3600:02d}:{(elapsed%3600)//60:02d}:{elapsed%60:02d} (HH:MM:SS)")
+                          break
+                      if retry_result.returncode != 0 or latest_status in terminal_bad:
+                          raise SystemExit(f"Bounded QA-only retry failed safely: status={latest_status}; error={latest.get('finalize_error') or latest.get('qa_rejection_reason') or latest.get('gpu_error')}")
               if result.returncode != 0 or latest_status in terminal_bad:
                   raise SystemExit(f"Finalization failed safely: status={latest_status}; error={latest.get('finalize_error') or latest.get('qa_rejection_reason') or latest.get('gpu_error')}")
               if latest_status not in {"gpu_running", "gpu_complete", "finalizing"}:
@@ -258,10 +274,17 @@ jobs:
           git config user.email "bina-shor-ke-studio[bot]@users.noreply.github.com"
           git add -A data/pending_gpu_job.json data/archive data/history.json data/telegram_state.json data/performance_log.csv data/toolchain_lock.json data/launch_laddu_reel.json
           if ! git diff --cached --quiet; then
-            git commit -m "Archive old Reel and record owner-directed laddu launch [skip ci]"
-            if [ -n "${GITHUB_HEAD_REF:-}" ]; then
-              git push origin "HEAD:${GITHUB_HEAD_REF}"
-            else
-              git push
+            git commit -m "Archive prior Reel and record owner-directed laddu production state [skip ci]"
+            target_branch="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
+            if [ -z "$target_branch" ]; then
+              echo "::error::Cannot determine the checked-out branch; refusing an unsafe state push."
+              exit 1
             fi
+            git fetch origin "$target_branch"
+            if ! git rebase FETCH_HEAD; then
+              git rebase --abort || true
+              echo "::error::State branch advanced with conflicting changes; evidence remains in this run artifact and no force-push was attempted."
+              exit 1
+            fi
+            git push origin "HEAD:$target_branch"
           fi
