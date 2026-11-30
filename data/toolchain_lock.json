@@ -34,7 +34,21 @@
     "requests": "2.34.2"
   },
   "locked_at_ist": "2026-10-31T18:26:25+05:30",
-  "source_job_id": "20261031_115742",
-  "note": "Historical one-Reel benchmark retained. Corrected clip/VAE pins to the immutable Wan 2.2 snapshot used by the matching worker path; the repaired worker still requires a fresh GPU requalification.",
-  "revision_pin_repaired_at_ist": "2026-11-30T02:13:06+05:30"
+  "source_job_id": "20261130_113340",
+  "note": "Immutable model pins were exercised by Kaggle job 20261130_113340; that render completed but was rejected for visual/cast/OCR QA. A metadata+resolve URL preflight now runs before any future GPU dispatch. Model files and repository identities are locked separately from their commit SHAs.",
+  "revision_pin_repaired_at_ist": "2026-11-30T15:50:00+05:30",
+  "model_sources": {
+    "unet": {
+      "repo_id": "timfromhcs/Wan2.2-TI2V-5B-GGUF",
+      "filename": "Wan2.2-TI2V-5B-Q4_K_M.gguf"
+    },
+    "clip": {
+      "repo_id": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+      "filename": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+    },
+    "vae": {
+      "repo_id": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+      "filename": "split_files/vae/wan2.2_vae.safetensors"
+    }
+  }
 }
