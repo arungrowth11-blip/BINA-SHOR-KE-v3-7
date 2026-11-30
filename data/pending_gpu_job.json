@@ -1,78 +1,244 @@
 {
-  "job_id": "20261130_052924",
-  "created_at_ist": "2026-11-30T05:34:26+05:30",
-  "requested_at_ist": "2026-11-30T05:29:21+05:30",
-  "dispatched_at_ist": "2026-11-30T05:34:28+05:30",
-  "completed_at_ist": "2026-11-30T07:24:18+05:30",
-  "status": "archived_abandoned",
+  "job_id": "20261130_113340",
+  "created_at_ist": "2026-11-30T11:36:20+05:30",
+  "requested_at_ist": "2026-11-30T11:33:37+05:30",
+  "status": "gpu_running",
   "kaggle_kernel_id": "arunkumar12051990/bina-shor-ke-private-cinematic-scene-worker",
   "manifest": {
-    "job_id": "20261130_052924",
-    "status": "complete",
+    "job_id": "20261130_113340",
+    "created_at_ist": "2026-11-30T11:36:20+05:30",
+    "status": "dispatching",
+    "toolchain_lock": {
+      "comfyui_commit": "7c4390a6f70cd8eb41014d6af52969397a752fc4",
+      "comfyui_gguf_commit": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
+      "model_revisions": {
+        "unet": "e1701a0fc7a708f6459531776ee6e08111417d49",
+        "clip": "c4f60d30c55a624e35427060fdd217579a6c1d77",
+        "vae": "c4f60d30c55a624e35427060fdd217579a6c1d77"
+      }
+    },
+    "model": "Wan2.2 TI2V-5B Q4_K_M GGUF via ComfyUI native graph + ComfyUI-GGUF loader",
     "reels": [
       {
-        "reel_id": "reel_01_052924",
-        "title": "बीस लड्डुओं का चोर"
+        "reel_id": "reel_01_113340",
+        "title": "बीस लड्डुओं का चोर",
+        "pillar": "cinematic_moment",
+        "visual_bible": "एक गर्म भारतीय घर की रसोई‑डाइनिंग क्षेत्र, सॉफ्ट एम्बियंट लाइटिंग, सिल्वर टिन, चार सदस्य एक ही सेट में समान कपड़े, कैमरा स्थिर लेकिन हल्का ट्रैकिंग, चेहरे के छोटे‑बड़े एक्सप्रेशन स्पष्ट, रंग संतुलित, कोई लोगो नहीं",
+        "beats": [
+          {
+            "video_prompt": "A high‑end stylized‑realistic 3D animated kitchen scene with warm morning light from a window. Kamla, 52, in a mustard‑green sari and neat bun, stands at a polished steel sweet tin on the counter. She carefully places round laddus, one by one, counting with a slight smile. The camera is a medium close‑up, slowly dollying in as her hands press the last laddu. Soft shadows highlight the tin’s texture and the laddus’ glossy surface. No text appears, only the action and her focused expression. The shot lasts about 3.4 seconds, maintaining consistent lighting and material realism.",
+            "visual_direction": "स्थापना: कमला लड्डू टिन में डालती, संख्या स्पष्ट",
+            "scene_index": 1
+          },
+          {
+            "video_prompt": "The scene shifts to the dining area in the same home, bathed in warm evening light from a ceiling lamp. The steel tin sits open on the table, completely empty. Kamla, now at the head of the table, gathers Sonu, Riya, and Bauji, who are seated on matching chairs. The camera does a slow 360° pan around the table, catching each face as Kamla’s eyes flick from one to another. Subtle ambient sounds of a ticking clock add quiet tension. The shot is a medium wide, keeping the tin and all four characters in frame, lasting 3.5 seconds.",
+            "visual_direction": "टिन खाली, सभी की निगाहें खुली, तनाव पैदा",
+            "scene_index": 2
+          },
+          {
+            "video_prompt": "Riya, 28, in a maroon sari with a stylish blouse, leans forward, a confident smile playing on her lips. She gestures lightly toward Sonu, who sits slightly slouched. The camera captures a close‑up of Riya’s face, then a quick cut to Sonu’s surprised reaction. The lighting highlights her eyes, adding a hint of mischief. The background shows the empty tin blurred, keeping focus on the characters. This 3.4‑second shot uses a shallow depth of field to emphasize the playful accusation.",
+            "visual_direction": "रिया की हँसी और इशारा, संदेह का मोड़",
+            "scene_index": 3
+          },
+          {
+            "video_prompt": "Sonu, 31, in a teal kurta, quickly raises his hand to his mouth, puffing his cheeks as if hiding something. He forces a weak smile and says his line. The camera stays at a mid‑shot, focusing on his facial expression – the slight tremor in his eyes and the forced puff. Soft side lighting creates gentle shadows on his face, enhancing the comic tension. The tin remains in the background, untouched. The clip runs for 3.5 seconds, ending with a tiny chuckle from Sonu.",
+            "visual_direction": "सोनू का बचाव, असहजता और हँसी का मिश्रण",
+            "scene_index": 4
+          },
+          {
+            "video_prompt": "A slow tracking shot moves behind a half‑drawn curtain in the hallway. A trail of tiny boondi crumbs glitters on the floor, leading to Bauji, 62, in a cream kurta and glasses, caught mid‑bite with a laddu in his hand. He looks up, eyes wide, then gives a sheepish grin. The lighting is soft, with a warm glow from a nearby lamp casting gentle highlights on his kurta. The camera stays at waist level, focusing on the crumb trail and Bauji’s expression, lasting 3.6 seconds.",
+            "visual_direction": "बूंदी के निशान से बाऊजी का खुलासा, रहस्य समाप्त",
+            "scene_index": 5
+          },
+          {
+            "video_prompt": "Back in the dining area, Kamla stands with hands on hips beside the empty tin, a faint smile breaking her stern look. Bauji, still holding a half‑eaten laddu, shrugs comically and grins. Sonu watches, hoping for another sweet, his eyes widening slightly. The camera captures a three‑shot: Kamla’s confident pose, Bauji’s goofy grin, and Sonu’s hopeful glance. Warm ambient lighting from the ceiling lamp creates a cozy atmosphere. The scene runs 3.5 seconds, ending with Kamla’s playful reprimand and the family’s light laughter.",
+            "visual_direction": "अंतिम सामना, हल्का मज़ाक, सबकी प्रतिक्रिया स्पष्ट",
+            "scene_index": 6
+          }
+        ]
       }
     ]
   },
   "reels": [
     {
-      "reel_id": "reel_01_052924",
+      "reel_id": "reel_01_113340",
       "title": "बीस लड्डुओं का चोर",
-      "delivery_status": "review_delivered",
-      "delivery_steps": {
-        "video": true,
-        "cover": true,
-        "message": true,
-        "publish_kit": true
-      },
-      "delivery_completed_at_ist": "2026-11-30T07:24:15+05:30",
-      "telegram_delivered": true,
-      "qa_passed": false,
-      "owner_approved": false,
-      "qa_status": "rejected",
-      "qa_rejection_reason": "Terminal QA rejection of job 20261130_052924. Kaggle output was COMPLETE and a 29.111654-second H.264/AAC MP4 was built, but Gemini rendered-frame visual QA returned not_completed after a provider timeout; local Hindi ASR was review_required (CER 0.2783; 88 recognized versus 115 expected characters; final beat not present in transcript); independent Tesseract spot-check did not recover expected captions for beats 4 and 6; sampled frames did not clearly satisfy the requested visibly stylized-realistic volumetric 3D animated look and adult-cast/identity continuity could not be verified. Motion diagnostics passed and technical MP4 validation passed. Telegram review kit was delivered, but it was review-only and not published. Do not retry-finalize or reuse any imagery/audio from this job; use a fresh plan.",
-      "artifact_id": 15341125997,
-      "artifact_name": "bsk-laddu-one-reel-6",
-      "final_mp4_sha256": "9ddce0bd674a1f9b6bbb936161a3558ca42e097ffc40c28128f6c2513d3bdcb4",
-      "mp4": {
-        "duration_seconds": 29.111654,
-        "width": 1080,
-        "height": 1920,
-        "video_codec": "h264",
-        "audio_codec": "aac",
-        "audio_sample_rate": 96000,
-        "audio_channels": 1,
-        "size_bytes": 8540084
-      },
-      "qa_evidence": {
-        "visual_qa": "not_completed",
-        "motion_qa": "passed",
-        "ocr_qa": "failed",
-        "ocr_failed_beats": [
-          4,
-          6
+      "pillar": "cinematic_moment",
+      "theme": "छिपे हुए मज़ाक में परिवारिक भरोसा",
+      "planned_publish_at": "2026-12-01T13:07:00+05:30",
+      "planned_publish_label": "Tue 01 Dec, 01:07 PM IST",
+      "concept": {
+        "title": "बीस लड्डुओं का चोर",
+        "pillar": "cinematic_moment",
+        "series_name": "जो दिखा, पूरा सच नहीं",
+        "theme": "छिपे हुए मज़ाक में परिवारिक भरोसा",
+        "audience_reason": "वयस्क दर्शक हल्की घरेलू मज़ाक में खुद को देखेंगे",
+        "share_reason": "परिवार में छोटे झूठों की पहचान से हल्की हँसी आती है",
+        "narrative_engine": "misdirection reveal",
+        "emotional_aftertaste": "हँसी के साथ हल्का आश्चर्य और गर्मजोशी",
+        "human_detail": "कमला के हाथों से लड्डू टिन में डालते समय हल्की पसीना",
+        "character_contradiction": "कमला व्यवस्था चाहती है, लेकिन परिवार को संदेह से देखती है",
+        "cost_of_choice": "बाऊजी को शर्म आती है, परिवार थोड़ा उलझता है",
+        "hook": "बीस लड्डू कहाँ गए?",
+        "visual_bible": "एक गर्म भारतीय घर की रसोई‑डाइनिंग क्षेत्र, सॉफ्ट एम्बियंट लाइटिंग, सिल्वर टिन, चार सदस्य एक ही सेट में समान कपड़े, कैमरा स्थिर लेकिन हल्का ट्रैकिंग, चेहरे के छोटे‑बड़े एक्सप्रेशन स्पष्ट, रंग संतुलित, कोई लोगो नहीं",
+        "beats": [
+          {
+            "voiceover": "कमला ने सुबह बीस लड्डू डिब्बे में रखे थे।",
+            "voice_direction": "matter-of-fact pride",
+            "screen_text": "बीस लड्डू कहाँ गए?",
+            "visual_query": "kitchen counter steel tin laddus Kamla placing",
+            "visual_direction": "स्थापना: कमला लड्डू टिन में डालती, संख्या स्पष्ट",
+            "video_prompt": "A high‑end stylized‑realistic 3D animated kitchen scene with warm morning light from a window. Kamla, 52, in a mustard‑green sari and neat bun, stands at a polished steel sweet tin on the counter. She carefully places round laddus, one by one, counting with a slight smile. The camera is a medium close‑up, slowly dollying in as her hands press the last laddu. Soft shadows highlight the tin’s texture and the laddus’ glossy surface. No text appears, only the action and her focused expression. The shot lasts about 3.4 seconds, maintaining consistent lighting and material realism.",
+            "overlay_type": "note",
+            "overlay_text": "बीस लड्डू, ठीक से रखे",
+            "scene_index": 1
+          },
+          {
+            "voiceover": "शाम तक डिब्बा खाली था, घर में चार लोग थे।",
+            "voice_direction": "inquisitive scan",
+            "screen_text": "डिब्बा खाली, चार लोग",
+            "visual_query": "dining table family four members Kamla looking",
+            "visual_direction": "टिन खाली, सभी की निगाहें खुली, तनाव पैदा",
+            "video_prompt": "The scene shifts to the dining area in the same home, bathed in warm evening light from a ceiling lamp. The steel tin sits open on the table, completely empty. Kamla, now at the head of the table, gathers Sonu, Riya, and Bauji, who are seated on matching chairs. The camera does a slow 360° pan around the table, catching each face as Kamla’s eyes flick from one to another. Subtle ambient sounds of a ticking clock add quiet tension. The shot is a medium wide, keeping the tin and all four characters in frame, lasting 3.5 seconds.",
+            "overlay_type": "keyword",
+            "overlay_text": "खाली टिन",
+            "scene_index": 2
+          },
+          {
+            "voiceover": "रिया ने मुस्कराकर कहा, चोर यहीं बैठा है।",
+            "voice_direction": "playful smirk",
+            "screen_text": "रिया ने कहा चोर यहीं",
+            "visual_query": "Riya smiling pointing at Sonu",
+            "visual_direction": "रिया की हँसी और इशारा, संदेह का मोड़",
+            "video_prompt": "Riya, 28, in a maroon sari with a stylish blouse, leans forward, a confident smile playing on her lips. She gestures lightly toward Sonu, who sits slightly slouched. The camera captures a close‑up of Riya’s face, then a quick cut to Sonu’s surprised reaction. The lighting highlights her eyes, adding a hint of mischief. The background shows the empty tin blurred, keeping focus on the characters. This 3.4‑second shot uses a shallow depth of field to emphasize the playful accusation.",
+            "overlay_type": "contrast",
+            "overlay_text": "शंका का इशारा",
+            "scene_index": 3
+          },
+          {
+            "voiceover": "सोनू ने मुँह छिपाया, बोला दाँत में दर्द है।",
+            "voice_direction": "nervous, covering mouth",
+            "screen_text": "सोनू ने कहा दाँत दर्द",
+            "visual_query": "Sonu hiding mouth cheek puff",
+            "visual_direction": "सोनू का बचाव, असहजता और हँसी का मिश्रण",
+            "video_prompt": "Sonu, 31, in a teal kurta, quickly raises his hand to his mouth, puffing his cheeks as if hiding something. He forces a weak smile and says his line. The camera stays at a mid‑shot, focusing on his facial expression – the slight tremor in his eyes and the forced puff. Soft side lighting creates gentle shadows on his face, enhancing the comic tension. The tin remains in the background, untouched. The clip runs for 3.5 seconds, ending with a tiny chuckle from Sonu.",
+            "overlay_type": "note",
+            "overlay_text": "बेमजाक़ी का बहाना",
+            "scene_index": 4
+          },
+          {
+            "voiceover": "परदे के पीछे बूंदी मिली, बाऊजी वहीं चबा रहे थे।",
+            "voice_direction": "surprised, caught",
+            "screen_text": "बूंदी पीछे, बाऊजी चबाते",
+            "visual_query": "curtain behind crumbs trail Bauji chewing laddu",
+            "visual_direction": "बूंदी के निशान से बाऊजी का खुलासा, रहस्य समाप्त",
+            "video_prompt": "A slow tracking shot moves behind a half‑drawn curtain in the hallway. A trail of tiny boondi crumbs glitters on the floor, leading to Bauji, 62, in a cream kurta and glasses, caught mid‑bite with a laddu in his hand. He looks up, eyes wide, then gives a sheepish grin. The lighting is soft, with a warm glow from a nearby lamp casting gentle highlights on his kurta. The camera stays at waist level, focusing on the crumb trail and Bauji’s expression, lasting 3.6 seconds.",
+            "overlay_type": "keyword",
+            "overlay_text": "बूंदी का निशान",
+            "scene_index": 5
+          },
+          {
+            "voiceover": "कमला ने पूछा, बीसों? बाऊजी बोले, जाँच दोबारा करनी पड़ी।",
+            "voice_direction": "stern yet amused",
+            "screen_text": "कमला ने कहा जाँच दोबारा",
+            "visual_query": "Kamla hands on hips empty tin Bauji grin",
+            "visual_direction": "अंतिम सामना, हल्का मज़ाक, सबकी प्रतिक्रिया स्पष्ट",
+            "video_prompt": "Back in the dining area, Kamla stands with hands on hips beside the empty tin, a faint smile breaking her stern look. Bauji, still holding a half‑eaten laddu, shrugs comically and grins. Sonu watches, hoping for another sweet, his eyes widening slightly. The camera captures a three‑shot: Kamla’s confident pose, Bauji’s goofy grin, and Sonu’s hopeful glance. Warm ambient lighting from the ceiling lamp creates a cozy atmosphere. The scene runs 3.5 seconds, ending with Kamla’s playful reprimand and the family’s light laughter.",
+            "overlay_type": "contrast",
+            "overlay_text": "मज़ाक़ में सच्चाई",
+            "scene_index": 6
+          }
         ],
-        "audio_qa": "review_required",
-        "audio_character_error_rate": 0.2783,
-        "expected_characters": 115,
-        "transcribed_characters": 88,
-        "technical_checks_passed": true
-      }
+        "caption": "कमला के लड्डू की गिनती में छोटा सा रहस्य, परिवार की हँसी में बड़ी सच्चाई।\nदेखिए कैसे एक बूंदी का निशान सबको चौंका देता है।",
+        "hashtags": [
+          "#BinaShorKe",
+          "#FamilyComedy",
+          "#LadduMystery"
+        ],
+        "cover_text": "बीस लड्डू का रहस्य",
+        "posting_note": "टेस्ट कर रहे हैं कि हल्की घरेलू मज़ाक वाली कहानी तेज़ रीएल में शेयरिंग बढ़ाएगी या नहीं",
+        "planned_publish_at": "2026-12-01T13:07:00+05:30",
+        "planned_publish_label": "Tue 01 Dec, 01:07 PM IST",
+        "editorial_review": {
+          "scores": {
+            "hook_clarity": 5,
+            "specificity": 5,
+            "human_specificity": 5,
+            "emotional_resonance": 4,
+            "story_progression": 5,
+            "payoff": 4,
+            "readability": 5,
+            "originality": 4,
+            "creative_contribution_beyond_stock": 4,
+            "visual_match": 5,
+            "photoreal_prompt_quality": 5,
+            "motion_feasibility": 5,
+            "continuity_coherence": 5,
+            "voiceover_rhythm": 4,
+            "caption_quality": 4,
+            "share_value": 4,
+            "platform_safety": 5
+          },
+          "average_score": 4.59,
+          "approved": true,
+          "revision_notes": [
+            "ध्वनि‑ओवर की पंक्तियों को थोड़ा अधिक तालबद्ध बनाएँ; उदाहरण‑स्वरूप प्रत्येक वाक्य 2‑3 सेकंड में समाप्त हो, जिससे रील की गति स्थिर रहे।",
+            "बूंदी‑के‑निशान के दृश्य में कैमरा को थोड़ा नीचे से ट्रैक करें ताकि क्रीमर‑ट्रेल स्पष्ट दिखे और दर्शक तुरंत संकेत समझें।",
+            "अंतिम पंचलाइन में कमला की हल्की मुस्कान को ‘सही‑गलत की गिनती’ के साथ जोड़ें, जिससे रहस्य‑परक मोड़ को यादगार बनायें।"
+          ],
+          "main_risk": "कहानी का अंत थोड़ा अनुमानित है; यदि दर्शक तुरंत बूंदी‑के‑निशान को बाऊजी से जोड़ दें तो आश्चर्य घट सकता है।",
+          "department_notes": {},
+          "passes": 1
+        },
+        "originality_safeguards": {
+          "original_script_and_story_arc": true,
+          "custom_story_specific_overlays_required": true,
+          "recent_title_theme_similarity_check": "passed",
+          "source_clip_reuse_check": "active",
+          "not_a_Meta_eligibility_guarantee": true
+        },
+        "reel_id": "reel_01_113340"
+      },
+      "beats": [
+        {
+          "video_prompt": "A high‑end stylized‑realistic 3D animated kitchen scene with warm morning light from a window. Kamla, 52, in a mustard‑green sari and neat bun, stands at a polished steel sweet tin on the counter. She carefully places round laddus, one by one, counting with a slight smile. The camera is a medium close‑up, slowly dollying in as her hands press the last laddu. Soft shadows highlight the tin’s texture and the laddus’ glossy surface. No text appears, only the action and her focused expression. The shot lasts about 3.4 seconds, maintaining consistent lighting and material realism.",
+          "visual_direction": "स्थापना: कमला लड्डू टिन में डालती, संख्या स्पष्ट",
+          "scene_index": 1
+        },
+        {
+          "video_prompt": "The scene shifts to the dining area in the same home, bathed in warm evening light from a ceiling lamp. The steel tin sits open on the table, completely empty. Kamla, now at the head of the table, gathers Sonu, Riya, and Bauji, who are seated on matching chairs. The camera does a slow 360° pan around the table, catching each face as Kamla’s eyes flick from one to another. Subtle ambient sounds of a ticking clock add quiet tension. The shot is a medium wide, keeping the tin and all four characters in frame, lasting 3.5 seconds.",
+          "visual_direction": "टिन खाली, सभी की निगाहें खुली, तनाव पैदा",
+          "scene_index": 2
+        },
+        {
+          "video_prompt": "Riya, 28, in a maroon sari with a stylish blouse, leans forward, a confident smile playing on her lips. She gestures lightly toward Sonu, who sits slightly slouched. The camera captures a close‑up of Riya’s face, then a quick cut to Sonu’s surprised reaction. The lighting highlights her eyes, adding a hint of mischief. The background shows the empty tin blurred, keeping focus on the characters. This 3.4‑second shot uses a shallow depth of field to emphasize the playful accusation.",
+          "visual_direction": "रिया की हँसी और इशारा, संदेह का मोड़",
+          "scene_index": 3
+        },
+        {
+          "video_prompt": "Sonu, 31, in a teal kurta, quickly raises his hand to his mouth, puffing his cheeks as if hiding something. He forces a weak smile and says his line. The camera stays at a mid‑shot, focusing on his facial expression – the slight tremor in his eyes and the forced puff. Soft side lighting creates gentle shadows on his face, enhancing the comic tension. The tin remains in the background, untouched. The clip runs for 3.5 seconds, ending with a tiny chuckle from Sonu.",
+          "visual_direction": "सोनू का बचाव, असहजता और हँसी का मिश्रण",
+          "scene_index": 4
+        },
+        {
+          "video_prompt": "A slow tracking shot moves behind a half‑drawn curtain in the hallway. A trail of tiny boondi crumbs glitters on the floor, leading to Bauji, 62, in a cream kurta and glasses, caught mid‑bite with a laddu in his hand. He looks up, eyes wide, then gives a sheepish grin. The lighting is soft, with a warm glow from a nearby lamp casting gentle highlights on his kurta. The camera stays at waist level, focusing on the crumb trail and Bauji’s expression, lasting 3.6 seconds.",
+          "visual_direction": "बूंदी के निशान से बाऊजी का खुलासा, रहस्य समाप्त",
+          "scene_index": 5
+        },
+        {
+          "video_prompt": "Back in the dining area, Kamla stands with hands on hips beside the empty tin, a faint smile breaking her stern look. Bauji, still holding a half‑eaten laddu, shrugs comically and grins. Sonu watches, hoping for another sweet, his eyes widening slightly. The camera captures a three‑shot: Kamla’s confident pose, Bauji’s goofy grin, and Sonu’s hopeful glance. Warm ambient lighting from the ceiling lamp creates a cozy atmosphere. The scene runs 3.5 seconds, ending with Kamla’s playful reprimand and the family’s light laughter.",
+          "visual_direction": "अंतिम सामना, हल्का मज़ाक, सबकी प्रतिक्रिया स्पष्ट",
+          "scene_index": 6
+        }
+      ],
+      "delivery_status": "planned"
     }
   ],
-  "qa_rejection_reason": "Terminal QA rejection of job 20261130_052924. Kaggle output was COMPLETE and a 29.111654-second H.264/AAC MP4 was built, but Gemini rendered-frame visual QA returned not_completed after a provider timeout; local Hindi ASR was review_required (CER 0.2783; 88 recognized versus 115 expected characters; final beat not present in transcript); independent Tesseract spot-check did not recover expected captions for beats 4 and 6; sampled frames did not clearly satisfy the requested visibly stylized-realistic volumetric 3D animated look and adult-cast/identity continuity could not be verified. Motion diagnostics passed and technical MP4 validation passed. Telegram review kit was delivered, but it was review-only and not published. Do not retry-finalize or reuse any imagery/audio from this job; use a fresh plan.",
-  "qa_rejected_at_ist": "2026-11-30T07:39:13+05:30",
-  "artifact_id": 15341125997,
-  "artifact_name": "bsk-laddu-one-reel-6",
-  "final_mp4_sha256": "9ddce0bd674a1f9b6bbb936161a3558ca42e097ffc40c28128f6c2513d3bdcb4",
-  "telegram_review_kit_delivered": true,
-  "owner_approved": false,
-  "paid_fallback_used": false,
-  "facebook_published": false,
-  "archived_at_ist": "2026-11-30T07:59:32+05:30",
-  "archived_reason": "Owner-authorized fresh one-Reel attempt after prior terminal qa_rejected; the failed GPU imagery and assets are not reused.",
-  "archived_job_status": "qa_rejected",
-  "remote_terminal_status_at_archive": "COMPLETE"
+  "policy": {
+    "paid_fallback": false,
+    "auto_facebook_publish": false,
+    "max_reels": 1
+  },
+  "dispatched_at_ist": "2026-11-30T11:36:22+05:30",
+  "dispatch_output": "Kernel version 9 successfully pushed.  Please check progress at https://www.kaggle.com/code/arunkumar12051990/bina-shor-ke-private-cinematic-scene-worker\n\n"
 }
