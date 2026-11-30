@@ -182,7 +182,7 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
             "id": "gen-cost-lookup",
             "model": model_id,
             "usage": {"prompt_tokens": 10, "completion_tokens": 5},
-            "choices": [{"message": {"content": "{\\"status\\":\\"ok\\"}"}}],
+            "choices": [{"message": {"content": '{"status":"ok"}'}}],
         })
         generation = _response(200, {"data": {"total_cost": "0"}})
         with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
