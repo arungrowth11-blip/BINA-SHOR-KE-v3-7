@@ -833,17 +833,62 @@ Rules: first frame delivers a specific curiosity gap within 1 second, with no lo
 
 
 def repair_concept_structure(concept: dict[str, Any]) -> dict[str, Any]:
-    """Apply safe local fixes, then make one constrained AI repair for narration length only.
+    """Apply deterministic structural repairs and one constrained narration rewrite.
 
-    Overlay type is a presentation enum, so an unknown value can safely fall back to
-    the neutral `keyword` style. Spoken narration is semantic content and is never
-    truncated locally; out-of-range lines receive one targeted rewrite request.
+    Overlay enums and short visual prompts receive safe presentation-level repairs;
+    spoken narration is semantic content and is never truncated locally.
     """
     if not isinstance(concept, dict):
         raise ValueError("Generated Reel must be a JSON object.")
     beats = concept.get("beats")
     if not isinstance(beats, list):
         return concept  # The main validator emits the canonical schema error.
+
+    # A revision model can omit the requested cinematic detail even when the
+    # original drafting prompt specifies 100–160 words. Expand only undersized
+    # prompts with non-narrative continuity, motion and camera details; never invent
+    # another story action or silently truncate an overlong prompt.
+    style_context = " ".join((
+        str(os.getenv("BSK_VISUAL_STYLE", "")),
+        str(concept.get("visual_bible", "")),
+    )).lower()
+    requests_3d = any(marker in style_context for marker in (
+        "3d", "volumetric", "computer-animated", "computer animated", "cg character", "cg animation"
+    ))
+    if requests_3d:
+        prompt_suffix = (
+            "Keep the same adult character identity, face proportions, hairstyle, wardrobe and home layout. "
+            "Show one continuous visible action with natural hand-to-prop contact, expressive eye and mouth reactions, "
+            "and subtle fabric movement. Render fully volumetric stylized-realistic 3D CG characters with fluid full-body acting. "
+            "Use motivated warm practical lighting, tactile materials, a coherent camera move and a restrained colour grade; "
+            "no generated text, subtitles or watermark."
+        )
+    else:
+        prompt_suffix = (
+            "Keep the same subject identity, proportions, wardrobe and set layout. "
+            "Show one continuous visible action with natural prop contact, a readable physical reaction and subtle material movement. "
+            "Preserve the owner-selected visual medium. Use motivated practical lighting, tactile detail, a coherent camera move "
+            "and a restrained colour grade; no generated text, subtitles or watermark. "
+            "Maintain consistent framing and believable spatial relationships."
+        )
+    for i, beat in enumerate(beats):
+        if not isinstance(beat, dict):
+            continue
+        prompt = beat.get("video_prompt")
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt.split()) >= 55:
+            continue
+        expanded_prompt = f"{prompt.strip()} {prompt_suffix}"
+        expanded_words = len(expanded_prompt.split())
+        if len(expanded_prompt) > 1600 or not 55 <= expanded_words <= 180:
+            raise ValueError(
+                f"Beat {i+1} short video_prompt cannot be safely expanded within "
+                "the 55–180 word and 1600-character limits."
+            )
+        beat["video_prompt"] = expanded_prompt
+        log(
+            f"Structural repair: Beat {i+1} short video_prompt expanded with "
+            "grounded continuity and motion details; scene action unchanged."
+        )
 
     allowed_overlay_types = {"message", "note", "step", "contrast", "keyword"}
     overlay_aliases = {
@@ -1069,7 +1114,7 @@ Approve only if average >=4.2, human_specificity >=4, emotional_resonance >=4, o
 def revise_concept(concept: dict[str, Any], review: dict[str, Any], history: dict[str, Any], slot: datetime) -> dict[str, Any]:
     novelty_history = novelty_history_for_owner_locked_replan(history)
     notes = review.get("revision_notes", []) if isinstance(review, dict) else []
-    prompt = f"""Revise this Reel using the specific editorial critique. Do not merely paraphrase it. Preserve the useful core only if original enough; replace the angle completely if needed. Return the complete production JSON schema including share_reason, visual_bible, narrative_engine, emotional_aftertaste, human_detail, character_contradiction and cost_of_choice. For EVERY beat include voiceover, voice_direction, screen_text, visual_query, visual_direction, video_prompt, overlay_type and overlay_text; screen_text is required for post-production captions and must never be omitted. Choose exactly one overlay_type from message, note, step, contrast, keyword. Every overlay adds context and must not repeat narration. Use exactly 6 beats; keep every voiceover line to 7–12 whitespace-separated Hindi words and the total narration to 45–72 words. Each video_prompt must be one physically plausible vertical shot in the exact OWNER-LOCKED VISUAL STYLE below, with a single action, practical light, camera/lens language, tactile material detail and continuity with visual_bible. If the owner style requests stylized 3D animation, describe unmistakably computer-animated volumetric CG characters and fluid body acting; do not turn it into live-action photography or photoreal live-action footage.
+    prompt = f"""Revise this Reel using the specific editorial critique. Do not merely paraphrase it. Preserve the useful core only if original enough; replace the angle completely if needed. Return the complete production JSON schema including share_reason, visual_bible, narrative_engine, emotional_aftertaste, human_detail, character_contradiction and cost_of_choice. For EVERY beat include voiceover, voice_direction, screen_text, visual_query, visual_direction, video_prompt, overlay_type and overlay_text; screen_text is required for post-production captions and must never be omitted. Choose exactly one overlay_type from message, note, step, contrast, keyword. Every overlay adds context and must not repeat narration. Use exactly 6 beats; keep every voiceover line to 7–12 whitespace-separated Hindi words and the total narration to 45–72 words. Each video_prompt must be 100–160 English words (hard validator bounds: 55–180 words and 1,600 characters) describing one physically plausible vertical shot in the exact OWNER-LOCKED VISUAL STYLE below, with a single action, practical light, camera/lens language, tactile material detail and continuity with visual_bible. If the owner style requests stylized 3D animation, describe unmistakably computer-animated volumetric CG characters and fluid body acting; do not turn it into live-action photography or photoreal live-action footage.
 OWNER-LOCKED STORY PREMISE (must preserve the same six-beat story and reveal): {os.getenv("BSK_STORY_BRIEF", "").strip()}
 OWNER-LOCKED VISUAL STYLE: {os.getenv("BSK_VISUAL_STYLE", "").strip()}
 CURRENT DRAFT: {json.dumps(concept, ensure_ascii=False)}
