@@ -1,0 +1,169 @@
+name: BINA SHOR KE — Poll Existing Laddu GPU Job (No Dispatch)
+
+on:
+  push:
+    branches: [repair/poll-existing-laddu-gpu-20261130]
+    paths:
+      - "data/poll_existing_gpu_job.json"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bina-shor-ke-studio
+  cancel-in-progress: false
+
+jobs:
+  poll-existing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      BSK_OPENROUTER_FREE_ONLY: "true"
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CF_WORKERS_AI_FREE_ONLY: ${{ secrets.CF_WORKERS_AI_FREE_ONLY }}
+      BSK_TEXT_PROVIDER: gemini
+      GROQ_TEXT_MODEL: openai/gpt-oss-120b
+      CF_TEXT_MODEL: "@cf/meta/llama-3.1-8b-instruct"
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      KAGGLE_KERNEL_SLUG: ${{ vars.KAGGLE_KERNEL_SLUG }}
+      GEMINI_TEXT_MODEL: gemini-3.8-flash
+      GEMINI_TTS_MODEL: gemini-3.8-flash-lite-tts
+      TTS_VOICE: Kore
+      REQUIRE_AI_VIDEO: "1"
+      BSK_ASR_QA: "1"
+      BSK_ASR_MODEL: large-v3-turbo
+      BSK_FREE_TIER_ONLY_ACK: "true"
+      HF_HOME: ~/.cache/huggingface
+    steps:
+      - name: Checkout exact poll branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg, fonts and free-tier dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra tesseract-ocr tesseract-ocr-hin
+          ffmpeg -filters 2>/dev/null | grep -q subtitles
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m pip install --disable-pip-version-check -r requirements-asr.txt
+          python -m pip install --disable-pip-version-check "six>=1.16.0,<2" kaggle
+
+      - name: Run full repository tests before polling
+        run: |
+          python -m compileall -q scripts tests
+          python -m unittest discover -s tests -v
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          for path in sorted(Path(".github/workflows").glob("*.yml")):
+              yaml.safe_load(path.read_text(encoding="utf-8"))
+              print(f"YAML OK: {path}")
+          PY
+
+      - name: Verify exact existing GPU job; forbid dispatch
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          marker = json.loads(Path("data/poll_existing_gpu_job.json").read_text(encoding="utf-8"))
+          pending = json.loads(Path("data/pending_gpu_job.json").read_text(encoding="utf-8"))
+          expected_job = str(marker.get("job_id", ""))
+          expected_kernel = str(marker.get("kaggle_kernel_id", ""))
+          if marker.get("mode") != "poll_only":
+              raise SystemExit("Poll marker is not poll_only; refusing to run.")
+          if expected_job != "20261130_113340" or pending.get("job_id") != expected_job:
+              raise SystemExit("Pending job id does not match the owner-approved existing GPU job.")
+          if pending.get("status") not in {"gpu_running", "gpu_complete"}:
+              raise SystemExit(f"Pending job is not in a pollable state: {pending.get('status')!r}")
+          if expected_kernel != "arunkumar12051990/bina-shor-ke-private-cinematic-scene-worker" or pending.get("kaggle_kernel_id") != expected_kernel:
+              raise SystemExit("Kaggle kernel identity mismatch; refusing to poll another kernel.")
+          if pending.get("reels", [{}])[0].get("title") != "बीस लड्डुओं का चोर":
+              raise SystemExit("Pending Reel title does not match the owner-locked story.")
+          policy = pending.get("policy", {})
+          if policy.get("paid_fallback") is not False or policy.get("auto_facebook_publish") is not False:
+              raise SystemExit("Free-only/manual-publish policy is not explicitly locked; refusing to continue.")
+          print(f"POLL_ONLY job={expected_job} status={pending['status']} kernel={expected_kernel}")
+          print("This workflow contains no plan-one, kernels push, resume, retry-gpu, or Facebook publish command.")
+          PY
+
+      - name: Poll the existing Kaggle job and finalize only if it is already complete
+        id: poll
+        timeout-minutes: 55
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys, time
+          from pathlib import Path
+          pending_path = Path("data/pending_gpu_job.json")
+          terminal_bad = {"gpu_failed", "finalize_failed", "qa_rejected", "dispatch_unknown", "dispatch_failed", "archived_abandoned"}
+          for attempt in range(10):
+              pending = json.loads(pending_path.read_text(encoding="utf-8"))
+              status = pending.get("status")
+              if status == "delivered":
+                  print("REEL_DELIVERED: final QA and Telegram delivery are recorded in pending state.")
+                  break
+              if status in terminal_bad:
+                  raise SystemExit(f"Existing GPU job reached terminal failure: {status}; {pending.get('gpu_error') or pending.get('finalize_error') or pending.get('qa_rejection_reason')}")
+              if status not in {"gpu_running", "gpu_complete"}:
+                  raise SystemExit(f"Unexpected pending state: {status!r}")
+              result = subprocess.run([sys.executable, "scripts/studio_pipeline.py", "poll-finalize"], text=True)
+              latest = json.loads(pending_path.read_text(encoding="utf-8"))
+              latest_status = latest.get("status")
+              if latest_status == "delivered":
+                  print("REEL_DELIVERED: final QA and Telegram delivery are recorded in pending state.")
+                  break
+              if latest_status in terminal_bad:
+                  raise SystemExit(f"Existing GPU job failed safely: {latest_status}; {latest.get('gpu_error') or latest.get('finalize_error') or latest.get('qa_rejection_reason')}")
+              if result.returncode != 0:
+                  raise SystemExit(f"poll-finalize returned {result.returncode}; pending status remains {latest_status}. Preserve state and inspect this run's logs.")
+              if latest_status not in {"gpu_running", "gpu_complete"}:
+                  raise SystemExit(f"Unexpected pending state after poll: {latest_status!r}")
+              print(f"POLL_ONLY still {latest_status}; attempt {attempt + 1}/10. No GPU dispatch was attempted.")
+              if attempt < 9:
+                  time.sleep(120)
+          else:
+              print("POLL_WINDOW_EXPIRED: existing Kaggle job remains active; pending state is preserved. This is not Reel completion.")
+          PY
+
+      - name: Upload poll evidence and any finalized review kit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bsk-laddu-poll-${{ github.run_number }}
+          path: |
+            data/pending_gpu_job.json
+            data/history.json
+            data/telegram_state.json
+            data/performance_log.csv
+            data/toolchain_lock.json
+            output/**
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Persist only verified poll/finalization state
+        if: always()
+        shell: bash
+        run: |
+          git add -A -- data/pending_gpu_job.json data/history.json data/telegram_state.json data/performance_log.csv data/toolchain_lock.json
+          if [ -d output ]; then git add -A -- output; fi
+          if ! git diff --cached --quiet; then
+            git config user.name "bina-shor-ke-studio[bot]"
+            git config user.email "bina-shor-ke-studio[bot]@users.noreply.github.com"
+            git commit -m "Persist existing Laddu GPU poll state [skip ci]"
+            target_branch="${GITHUB_REF_NAME}"
+            git fetch origin "$target_branch"
+            git rebase FETCH_HEAD
+            git push origin "HEAD:$target_branch"
+          fi
