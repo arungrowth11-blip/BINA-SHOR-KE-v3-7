@@ -2,7 +2,7 @@ name: BINA SHOR KE — Offline Quality Gates
 
 on:
   push:
-    branches: [main, master, repair/wan22-hf-revision-lock-20261130]
+    branches: [main, master, repair/wan22-hf-revision-lock-20261130, repair/strict-qa-ocr-audio-laddu-20261130]
   pull_request:
   workflow_dispatch:
 
