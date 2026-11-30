@@ -11,7 +11,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 DEFAULT_LOCK = Path(__file__).resolve().parents[1] / "data" / "toolchain_lock.json"
@@ -78,9 +78,9 @@ def verify_component(name: str, source: dict, revision: str) -> dict:
         "filename": filename,
         "revision": revision,
         "metadata_http_status": metadata_status,
-        "metadata_final_url": metadata_final_url,
+        "metadata_host": urlsplit(metadata_final_url).netloc,
         "resolve_http_status": file_status,
-        "resolve_final_url": file_final_url,
+        "resolve_host": urlsplit(file_final_url).netloc,
     }
 
 
