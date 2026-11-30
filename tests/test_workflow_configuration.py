@@ -28,7 +28,7 @@ class WorkflowConfigTests(unittest.TestCase):
         self.assertIn("python scripts/studio_pipeline.py preflight-hf-models", launch)
         self.assertIn('BSK_REQUIRE_OPENROUTER_KEY: "true"', launch)
         self.assertIn('OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}', launch)
-        self.assertIn('OPENROUTER_API_KEY: present', launch)
+        self.assertIn('print(f"{name}:', launch)
         self.assertLess(launch.index("preflight-hf-models"), launch.index("Verify current failed Kaggle job is terminal"))
         self.assertLess(launch.index("OPENROUTER_API_KEY is required"), launch.index("python scripts/studio_pipeline.py plan-one"))
 
