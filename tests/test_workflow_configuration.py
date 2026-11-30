@@ -164,7 +164,7 @@ class WorkflowConfigTests(unittest.TestCase):
 
     def test_laddu_launch_archives_only_a_verified_terminal_failed_job(self):
         body = (ROOT / ".github" / "workflows" / "launch-laddu-reel.yml").read_text(encoding="utf-8")
-        self.assertIn("branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130, repair/strict-qa-ocr-audio-laddu-20261130]", body)
+        self.assertIn("branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130, repair/strict-qa-ocr-audio-laddu-20261130, repair/laddu-3d-openrouter-hf-preflight-20261130]", body)
         self.assertIn("types: [opened]", body)
         self.assertIn("ref: ${{ github.event.pull_request.head.sha || github.sha }}", body)
         self.assertIn('git fetch origin "$target_branch"', body)
