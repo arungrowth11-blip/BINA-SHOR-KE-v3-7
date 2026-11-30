@@ -160,6 +160,61 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
                 producer.openrouter_free_json("system", "return json", timeout=3)
         self.assertIn("openrouter", producer._PROVIDER_DISABLED_THIS_RUN)
 
+    def test_openrouter_model_429_opens_model_circuit_and_falls_back_to_next_free_model(self) -> None:
+        first, second = producer.OPENROUTER_FREE_MODEL_ALLOWLIST[:2]
+        rate_limited = _response(429, {"error": {"message": "rate limit"}})
+        success = _chat_response('{"status":"ok"}', model_id=second)
+        with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
+            producer, "OPENROUTER_FREE_ONLY", True
+        ), patch.object(producer.requests, "get", return_value=_openrouter_catalog_response()), patch.object(
+            producer.requests, "post", side_effect=[rate_limited, success]
+        ) as http_post:
+            result = producer.openrouter_free_json("system", "return json", timeout=3)
+        self.assertEqual(result, {"status": "ok"})
+        self.assertEqual(http_post.call_count, 2)
+        self.assertEqual(http_post.call_args_list[0].kwargs["json"]["model"], first)
+        self.assertEqual(http_post.call_args_list[1].kwargs["json"]["model"], second)
+        self.assertIn(first, producer._OPENROUTER_MODEL_COOLDOWN_UNTIL)
+
+    def test_openrouter_generation_endpoint_must_confirm_zero_cost_when_usage_omits_cost(self) -> None:
+        model_id = producer.OPENROUTER_FREE_MODEL_ALLOWLIST[0]
+        response = _response(200, {
+            "id": "gen-cost-lookup",
+            "model": model_id,
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            "choices": [{"message": {"content": "{\\"status\\":\\"ok\\"}"}}],
+        })
+        generation = _response(200, {"data": {"total_cost": "0"}})
+        with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
+            producer, "OPENROUTER_FREE_ONLY", True
+        ), patch.object(producer.requests, "get", side_effect=[_openrouter_catalog_response(), generation]) as http_get, patch.object(
+            producer.requests, "post", return_value=response
+        ):
+            result = producer.openrouter_free_json("system", "return json", timeout=3)
+        self.assertEqual(result, {"status": "ok"})
+        self.assertEqual(http_get.call_count, 2)
+        self.assertTrue(producer._OPENROUTER_USAGE_EVENTS[-1]["cost_verified_zero"])
+
+    def test_openrouter_per_process_cap_blocks_before_network_request(self) -> None:
+        with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
+            producer, "OPENROUTER_FREE_ONLY", True
+        ), patch.object(producer, "_OPENROUTER_CALLS_THIS_PROCESS", producer.OPENROUTER_MAX_CALLS_PER_PROCESS), patch.object(
+            producer.requests, "get"
+        ) as http_get, patch.object(producer.requests, "post") as http_post:
+            with self.assertRaisesRegex(RuntimeError, "per-process request cap"):
+                producer.openrouter_free_json("system", "return json", timeout=3)
+        http_get.assert_not_called()
+        http_post.assert_not_called()
+
+    def test_require_env_blocks_production_when_required_openrouter_secret_is_missing(self) -> None:
+        with patch.dict("os.environ", {"BSK_REQUIRE_OPENROUTER_KEY": "true"}), patch.object(
+            producer, "GEMINI_API_KEY", "gemini-test"
+        ), patch.object(producer, "TELEGRAM_BOT_TOKEN", "telegram-test"), patch.object(
+            producer, "OPENROUTER_API_KEY", ""
+        ), patch.object(producer, "OPENROUTER_FREE_ONLY", True):
+            with self.assertRaisesRegex(RuntimeError, "OPENROUTER_API_KEY"):
+                producer.require_env()
+
     def test_openrouter_vision_fallback_encodes_frames_and_uses_image_capable_free_model(self) -> None:
         model_id = producer.OPENROUTER_FREE_MODEL_ALLOWLIST[0]
         response = _chat_response('{"scores":{"style_compliance":5}}', model_id=model_id)
