@@ -304,6 +304,41 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertTrue(producer.human_detail_is_too_similar("A half filled notebook left open beside a cooling cup of tea", history))
         self.assertFalse(producer.human_detail_is_too_similar("A bus conductor folds the same torn ticket twice", history))
 
+    def test_repair_concept_structure_derives_missing_screen_text_from_exact_narration(self):
+        concept = self.sample_concept()
+        expected = concept["beats"][0]["voiceover"]
+        concept["beats"][0].pop("screen_text")
+        repaired = producer.repair_concept_structure(concept)
+        self.assertEqual(repaired["beats"][0]["screen_text"], expected)
+        producer.validate_concept_shape(repaired)
+
+    def test_revise_concept_prompt_requires_screen_text_and_preserves_owner_3d_style(self):
+        concept = self.sample_concept()
+        concept["pillar"] = "micro_story"
+        concept["series_name"] = producer.SERIES_BY_PILLAR["micro_story"]
+        style = "visibly computer-animated volumetric 3D family-comedy feature film"
+        captured = {}
+        def fake_text_json(system, prompt, temperature=0.7):
+            captured["system"] = system
+            captured["prompt"] = prompt
+            return concept.copy()
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Keep the same six-beat Laddu mystery.",
+            "BSK_VISUAL_STYLE": style,
+        }), patch.object(producer, "text_json", side_effect=fake_text_json):
+            revised = producer.revise_concept(
+                concept,
+                {"revision_notes": ["Increase originality without changing the six-beat story."]},
+                {"topics": []},
+                producer.datetime.now(producer.TZ),
+            )
+        self.assertIn("screen_text", captured["prompt"])
+        self.assertIn("must never be omitted", captured["prompt"])
+        self.assertIn(style, captured["prompt"])
+        self.assertIn("do not turn it into live-action photography", captured["prompt"])
+        self.assertEqual(revised["title"], concept["title"])
+
     def test_concept_validation_rejects_repeated_overlay(self):
         concept = self.sample_concept()
         for beat in concept["beats"]:
