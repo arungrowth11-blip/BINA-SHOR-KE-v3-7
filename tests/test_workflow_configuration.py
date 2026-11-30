@@ -42,6 +42,14 @@ class WorkflowConfigTests(unittest.TestCase):
         self.assertIn("hf_preflight = verify_hf_toolchain(saved_lock)", pipeline)
         self.assertLess(pipeline.index("hf_preflight = verify_hf_toolchain(saved_lock)"), pipeline.index("build_kaggle_kernel(manifest)"))
 
+    def test_model_preflight_checks_openrouter_secret_without_exposing_value(self):
+        body = (ROOT / ".github" / "workflows" / "model-preflight.yml").read_text(encoding="utf-8")
+        self.assertIn("OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}", body)
+        self.assertIn("OPENROUTER_API_KEY: present", body)
+        self.assertIn("OPENROUTER_API_KEY: missing", body)
+        self.assertIn("no API request or GPU dispatch was attempted", body)
+        self.assertNotIn("echo $OPENROUTER_API_KEY", body)
+
     def test_poll_only_push_trigger_is_bound_to_existing_kaggle_job(self):
         body = (ROOT / ".github" / "workflows" / "poll-gpu.yml").read_text(encoding="utf-8")
         self.assertIn("repair/laddu-3d-openrouter-hf-preflight-20261130", body)
