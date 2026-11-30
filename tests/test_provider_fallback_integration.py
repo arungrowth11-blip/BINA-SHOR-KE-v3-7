@@ -25,11 +25,27 @@ def _response(status_code: int = 200, body: dict | None = None, text: str = "") 
     return response
 
 
-def _chat_response(content: str) -> Mock:
+def _chat_response(content: str, cost: str = "0", model_id: str | None = None) -> Mock:
     return _response(
         200,
-        {"choices": [{"message": {"content": content}}]},
+        {
+            "id": "gen-test-001",
+            "model": model_id or producer.OPENROUTER_FREE_MODEL_ALLOWLIST[0],
+            "usage": {"cost": cost, "prompt_tokens": 12, "completion_tokens": 8},
+            "choices": [{"message": {"content": content}}],
+        },
     )
+
+
+def _openrouter_catalog_response(price: str = "0") -> Mock:
+    models = []
+    for model_id in producer.OPENROUTER_FREE_MODEL_ALLOWLIST:
+        models.append({
+            "id": model_id,
+            "pricing": {"prompt": price, "completion": price, "request": "0", "image": "0"},
+            "architecture": {"input_modalities": ["text", "image"]},
+        })
+    return _response(200, {"data": models})
 
 
 def _gemini_503() -> requests.HTTPError:
@@ -47,6 +63,12 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
     def setUp(self) -> None:
         producer._PROVIDER_COOLDOWN_UNTIL.clear()
         producer._PROVIDER_DISABLED_THIS_RUN.clear()
+        producer._OPENROUTER_MODEL_COOLDOWN_UNTIL.clear()
+        producer._OPENROUTER_MODEL_CATALOG_CACHE = None
+        producer._OPENROUTER_MODEL_CATALOG_AT = 0.0
+        producer._OPENROUTER_CALLS_THIS_PROCESS = 0
+        producer._OPENROUTER_USAGE_EVENTS.clear()
+        producer._LAST_VISUAL_PROVIDER_USED = None
         producer._LAST_TEXT_PROVIDER_USED = None
         self.env = patch.dict(os.environ, {"BSK_TEXT_PROVIDER": "gemini"}, clear=False)
         self.env.start()
@@ -72,6 +94,12 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
         self.env.stop()
         producer._PROVIDER_COOLDOWN_UNTIL.clear()
         producer._PROVIDER_DISABLED_THIS_RUN.clear()
+        producer._OPENROUTER_MODEL_COOLDOWN_UNTIL.clear()
+        producer._OPENROUTER_MODEL_CATALOG_CACHE = None
+        producer._OPENROUTER_MODEL_CATALOG_AT = 0.0
+        producer._OPENROUTER_CALLS_THIS_PROCESS = 0
+        producer._OPENROUTER_USAGE_EVENTS.clear()
+        producer._LAST_VISUAL_PROVIDER_USED = None
         producer._LAST_TEXT_PROVIDER_USED = None
 
     def _gemini_repeated_failure(self, error: Exception) -> list[Exception]:
@@ -91,18 +119,72 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
         self.assertEqual(producer._LAST_TEXT_PROVIDER_USED, "groq")
         self.assertIn("gemini", producer._PROVIDER_COOLDOWN_UNTIL)
 
-    def test_openrouter_free_provider_uses_fixed_zero_cost_router_and_json_mode(self) -> None:
-        response = _chat_response('{"status":"ok","provider":"openrouter-free"}')
+    def test_openrouter_free_provider_uses_allowlisted_zero_cost_model_and_json_mode(self) -> None:
+        model_id = producer.OPENROUTER_FREE_MODEL_ALLOWLIST[0]
+        response = _chat_response('{"status":"ok","provider":"openrouter-free"}', model_id=model_id)
         with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
             producer, "OPENROUTER_FREE_ONLY", True
-        ), patch.object(producer.requests, "post", return_value=response) as http_post:
+        ), patch.object(producer.requests, "get", return_value=_openrouter_catalog_response()) as http_get, patch.object(
+            producer.requests, "post", return_value=response
+        ) as http_post:
             result = producer.openrouter_free_json("system", "return json", temperature=0.0, timeout=3)
 
         self.assertEqual(result, {"status": "ok", "provider": "openrouter-free"})
+        self.assertEqual(http_get.call_args.args[0], "https://openrouter.ai/api/v1/models")
         self.assertEqual(http_post.call_args.args[0], "https://openrouter.ai/api/v1/chat/completions")
-        self.assertEqual(http_post.call_args.kwargs["json"]["model"], "openrouter/free")
+        self.assertEqual(http_post.call_args.kwargs["json"]["model"], model_id)
+        self.assertTrue(http_post.call_args.kwargs["json"]["model"].endswith(":free"))
         self.assertEqual(http_post.call_args.kwargs["json"]["response_format"], {"type": "json_object"})
         self.assertEqual(http_post.call_args.kwargs["headers"]["Authorization"], "Bearer test-openrouter-key")
+        self.assertTrue(producer._OPENROUTER_USAGE_EVENTS[-1]["cost_verified_zero"])
+
+    def test_openrouter_rejects_nonzero_live_catalog_pricing_before_request(self) -> None:
+        with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
+            producer, "OPENROUTER_FREE_ONLY", True
+        ), patch.object(producer.requests, "get", return_value=_openrouter_catalog_response("0.000001")), patch.object(
+            producer.requests, "post"
+        ) as http_post:
+            with self.assertRaisesRegex(RuntimeError, "verified zero pricing"):
+                producer.openrouter_free_json("system", "return json", timeout=3)
+        http_post.assert_not_called()
+
+    def test_openrouter_disables_provider_if_actual_generation_cost_is_nonzero(self) -> None:
+        model_id = producer.OPENROUTER_FREE_MODEL_ALLOWLIST[0]
+        response = _chat_response('{"status":"should-not-be-accepted"}', cost="0.000001", model_id=model_id)
+        with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
+            producer, "OPENROUTER_FREE_ONLY", True
+        ), patch.object(producer.requests, "get", return_value=_openrouter_catalog_response()), patch.object(
+            producer.requests, "post", return_value=response
+        ):
+            with self.assertRaisesRegex(RuntimeError, "non-zero or invalid billed cost"):
+                producer.openrouter_free_json("system", "return json", timeout=3)
+        self.assertIn("openrouter", producer._PROVIDER_DISABLED_THIS_RUN)
+
+    def test_openrouter_vision_fallback_encodes_frames_and_uses_image_capable_free_model(self) -> None:
+        model_id = producer.OPENROUTER_FREE_MODEL_ALLOWLIST[0]
+        response = _chat_response('{"scores":{"style_compliance":5}}', model_id=model_id)
+        with tempfile.TemporaryDirectory() as folder:
+            frame = Path(folder) / "frame.jpg"
+            frame.write_bytes(b"fake-jpeg-bytes")
+            with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
+                producer, "OPENROUTER_FREE_ONLY", True
+            ), patch.object(producer.requests, "get", return_value=_openrouter_catalog_response()), patch.object(
+                producer.requests, "post", return_value=response
+            ) as http_post:
+                result = producer.openrouter_free_json_with_images("system", "inspect", [frame], timeout=3)
+        self.assertEqual(result, {"scores": {"style_compliance": 5}})
+        user_content = http_post.call_args.kwargs["json"]["messages"][1]["content"]
+        self.assertEqual(user_content[0], {"type": "text", "text": "inspect"})
+        self.assertTrue(user_content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+
+    def test_secret_redaction_removes_google_query_key_and_bearer_values(self) -> None:
+        with patch.object(producer, "GEMINI_API_KEY", "sensitive-google-key-123"):
+            safe = producer.redact_sensitive_text(
+                "https://example.invalid/generate?key=sensitive-google-key-123 Authorization: Bearer token-secret"
+            )
+        self.assertNotIn("sensitive-google-key-123", safe)
+        self.assertNotIn("token-secret", safe)
+        self.assertIn("[REDACTED]", safe)
 
     def test_openrouter_free_provider_fails_closed_without_explicit_free_only_flag(self) -> None:
         with patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), patch.object(
