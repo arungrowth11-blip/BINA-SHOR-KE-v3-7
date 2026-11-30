@@ -26,6 +26,7 @@ TOOLCHAIN_LOCK = DATA / 'toolchain_lock.json'
 TZ = ZoneInfo('Asia/Kolkata')
 sys.path.insert(0, str(ROOT / 'scripts'))
 import producer  # noqa: E402
+from hf_model_preflight import verify_toolchain as verify_hf_toolchain  # noqa: E402
 
 DEFAULT_KAGGLE_SLUG = 'bina-shor-ke-studio-video'
 
@@ -81,8 +82,9 @@ def configure_kaggle_cli():
 
 
 def alert_failure(message: str):
+    safe_message = producer.redact_sensitive_text(message, limit=2500)
     try:
-        producer.failure_alert(message[:2500])
+        producer.failure_alert(safe_message)
     except Exception as exc:
         log(f'Failure alert could not be sent (check Telegram /start and secrets): {exc}')
 
@@ -215,8 +217,12 @@ def validated_toolchain_lock(saved_lock: dict) -> dict:
                 'A locked source revision must be a 40-character commit SHA.'
             )
     revisions = saved_lock.get('model_revisions')
+    sources = saved_lock.get('model_sources')
     if not isinstance(revisions, dict):
         raise RuntimeError('Saved toolchain lock is missing model_revisions; refusing GPU dispatch.')
+    if not isinstance(sources, dict):
+        raise RuntimeError('Saved toolchain lock is missing explicit model_sources; refusing GPU dispatch.')
+    model_sources = {}
     for key in ('unet', 'clip', 'vae'):
         value = str(revisions.get(key, '')).strip()
         if not re.fullmatch(r'[0-9a-f]{40}', value):
@@ -225,11 +231,29 @@ def validated_toolchain_lock(saved_lock: dict) -> dict:
                 'A locked model revision must be a 40-character immutable Hugging Face commit SHA. '
                 'No provider request or Kaggle GPU dispatch was started.'
             )
+        source = sources.get(key)
+        if not isinstance(source, dict):
+            raise RuntimeError(f'Saved toolchain lock is missing the {key} repository/file mapping.')
+        repo_id = str(source.get('repo_id', '')).strip()
+        filename = str(source.get('filename', '')).strip()
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo_id) or not filename:
+            raise RuntimeError(f'Saved toolchain lock has an invalid {key} repository/file mapping.')
+        model_sources[key] = {'repo_id': repo_id, 'filename': filename}
     return {
         'comfyui_commit': saved_lock['comfyui_commit'],
         'comfyui_gguf_commit': saved_lock['comfyui_gguf_commit'],
         'model_revisions': {key: revisions[key] for key in ('unet', 'clip', 'vae')},
+        'model_sources': model_sources,
     }
+
+
+def preflight_hf_models() -> int:
+    saved_lock = load_json(TOOLCHAIN_LOCK, {}) or {}
+    validated_toolchain_lock(saved_lock)
+    evidence = verify_hf_toolchain(saved_lock)
+    log(f'HF MODEL PREFLIGHT PASSED for {len(evidence)} pinned model files. No weights were downloaded.')
+    return 0
+
 
 def plan_week(reel_count: int = 3) -> int:
     if reel_count not in (1, 3):
@@ -242,6 +266,10 @@ def plan_week(reel_count: int = 3) -> int:
 
     saved_lock = load_json(TOOLCHAIN_LOCK, {}) or {}
     toolchain_lock = validated_toolchain_lock(saved_lock)
+    # Resolve every exact Hugging Face metadata and model-file URL before any
+    # editorial provider call, manifest write or Kaggle GPU push.
+    hf_preflight = verify_hf_toolchain(saved_lock)
+    log(f'HF MODEL PREFLIGHT PASSED: {len(hf_preflight)} locked model files resolved; no weights downloaded.')
 
     history = producer.load_history()
     # Ingest owner-provided performance notes if Telegram has already been connected.
@@ -308,6 +336,7 @@ def plan_week(reel_count: int = 3) -> int:
         'created_at_ist': datetime.now(TZ).isoformat(timespec='seconds'),
         'status': 'dispatching',
         'toolchain_lock': toolchain_lock,
+        'hf_preflight': hf_preflight,
         'model': 'Wan2.2 TI2V-5B Q4_K_M GGUF via ComfyUI native graph + ComfyUI-GGUF loader',
         'reels': [{
             'reel_id': r['reel_id'], 'title': r['title'], 'pillar': r['pillar'],
@@ -876,17 +905,62 @@ def _poll_and_finalize_impl() -> int:
 
 
 
+def _attach_safe_qa_evidence(pending: dict) -> list[dict]:
+    """Attach redacted QA evidence from the exact rendered Reel directories."""
+    attached = []
+    for reel in pending.get('reels', []):
+        relative = str(reel.get('output_directory', '')).strip()
+        if not relative:
+            continue
+        qa_path = (ROOT / relative / 'qa_evidence.json').resolve()
+        if ROOT not in qa_path.parents or not qa_path.is_file():
+            continue
+        try:
+            raw = json.loads(qa_path.read_text(encoding='utf-8'))
+            safe = producer.sanitize_sensitive_data(raw)
+            reel['qa_evidence'] = safe
+            attached.append(safe)
+        except Exception as qa_exc:
+            reel['qa_evidence_capture_error'] = producer.redact_sensitive_text(qa_exc)
+    return attached
+
+
+def _qa_evidence_has_hard_failure(evidence: list[dict]) -> bool:
+    for item in evidence:
+        visual = item.get('visual_qa', {}) if isinstance(item.get('visual_qa'), dict) else {}
+        motion = item.get('motion_qa', {}) if isinstance(item.get('motion_qa'), dict) else {}
+        ocr = item.get('ocr_qa', {}) if isinstance(item.get('ocr_qa'), dict) else {}
+        audio = item.get('audio_qa', {}) if isinstance(item.get('audio_qa'), dict) else {}
+        technical = item.get('technical_qa', {}) if isinstance(item.get('technical_qa'), dict) else {}
+        if visual.get('status') == 'warning' or visual.get('critical_issue') is True:
+            return True
+        if ocr.get('status') in {'failed', 'not_completed'}:
+            return True
+        if audio.get('status') in {'failed', 'not_completed'}:
+            return True
+        if motion.get('status') in {'failed', 'warning', 'not_completed'}:
+            return True
+        if technical and technical.get('status') not in {'passed', 'PASS'}:
+            return True
+    return False
+
+
 def poll_and_finalize() -> int:
-    """Run a single poll/finalize attempt; persist failure and require explicit retry."""
+    """Run one poll/finalize attempt; persist redacted evidence and fail closed."""
     try:
         return _poll_and_finalize_impl()
     except Exception as exc:
         pending = load_json(PENDING, {}) or {}
-        error_text = f'{type(exc).__name__}: {exc}'[:5000]
+        error_text = producer.redact_sensitive_text(f'{type(exc).__name__}: {exc}', limit=5000)
+        evidence = _attach_safe_qa_evidence(pending)
         if pending.get('status') in {'gpu_running', 'gpu_complete', 'finalizing'}:
-            # A hard visual/rhythm defect is not a transient API error. Mark it rejected so the owner
-            # can create a fresh concept/batch; retry-finalize would only reuse the same bad pixels.
-            if any(marker in error_text.lower() for marker in ('critical visual defect', 'excessive speed change', 'too short', 'ocr qa failed', 'audio transcript qa failed', 'motion diagnostics failed', 'technical qa did not pass')):
+            hard_markers = (
+                'critical visual defect', 'excessive speed change', 'too short',
+                'ocr qa failed', 'audio transcript qa failed', 'motion diagnostics failed',
+                'technical qa did not pass',
+            )
+            hard_qa_failure = _qa_evidence_has_hard_failure(evidence)
+            if hard_qa_failure or any(marker in error_text.lower() for marker in hard_markers):
                 pending['status'] = 'qa_rejected'
                 pending['qa_rejection_reason'] = error_text
                 pending['qa_rejected_at_ist'] = datetime.now(TZ).isoformat(timespec='seconds')
@@ -908,9 +982,9 @@ def poll_and_finalize() -> int:
                 pending['finalize_failed_at_ist'] = datetime.now(TZ).isoformat(timespec='seconds')
             write_json(PENDING, pending)
         if pending.get('status') == 'qa_rejected':
-            instruction = 'The reel was rejected for a hard visual/rhythm QA issue. Do NOT publish it and do NOT use retry-finalize (that would reuse the same scenes). After checking the report, run plan-one for a fresh concept or plan-week for a new batch.'
+            instruction = 'The Reel failed a hard QA gate. Do NOT publish it and do NOT use retry-finalize; create a fresh plan with new scenes.'
         else:
-            instruction = 'Fix the transient/API issue, then manually run the workflow with action=retry-finalize. Previously delivered Telegram items are checkpointed to prevent duplicate delivery.'
+            instruction = 'Only one QA-only retry is allowed for a transient rendered-frame visual-QA provider outage, and only when every other QA gate passed.'
         alert_failure('BINA SHOR KE finalization stopped safely. No paid fallback was used and nothing was auto-published. ' + instruction + ' Details: ' + error_text[:1300])
         raise
 
@@ -1503,19 +1577,39 @@ def rebuild_rejected_timing() -> int:
 
 
 def retry_finalize() -> int:
+    """Permit one QA-only retry for a transient visual-QA outage, never for rejected scenes."""
     pending = load_json(PENDING, {}) or {}
-    if pending.get('status') not in {'finalize_failed', 'finalizing', 'gpu_failed'}:
-        raise RuntimeError(f"There is no failed or interrupted finalization to retry (status={pending.get('status', 'none')}).")
-    # A GPU output failure itself cannot be repaired by re-running the finalizer. Only retry when Kaggle completed.
+    if pending.get('status') != 'finalize_failed':
+        raise RuntimeError(
+            f"QA-only retry requires status=finalize_failed; current={pending.get('status', 'none')}. "
+            "A qa_rejected Reel must use a fresh plan, never the same imagery."
+        )
+    if int(pending.get('retry_finalization_count', 0) or 0) >= 1:
+        raise RuntimeError('The one permitted QA-only retry has already been used; do not retry the same render again.')
+    error_text = str(pending.get('finalize_error', '')).lower()
+    if 'rendered-frame visual qa did not complete' not in error_text:
+        raise RuntimeError('Retry is permitted only for the transient rendered-frame visual-QA provider outage.')
+    evidence = _attach_safe_qa_evidence(pending)
+    if not evidence:
+        raise RuntimeError('QA evidence is missing; refusing to retry an unverified render.')
+    for item in evidence:
+        visual = item.get('visual_qa', {}) if isinstance(item.get('visual_qa'), dict) else {}
+        if visual.get('status') != 'not_completed' or visual.get('critical_issue') is True:
+            raise RuntimeError('The visual-QA evidence is not a transient incomplete review; use a fresh plan if rejected.')
+        if _qa_evidence_has_hard_failure([item]):
+            raise RuntimeError('Another QA gate failed; a fresh plan is required instead of retry-finalize.')
     status, raw = kaggle_status(pending.get('kaggle_kernel_id', ''))
     if status != 'COMPLETE':
-        raise RuntimeError(f"Kaggle kernel is not COMPLETE (status={status}). Inspect the GPU worker and use plan-week only after resolving the prior batch. {raw[-800:]}")
+        raise RuntimeError(
+            f"Kaggle kernel is not COMPLETE (status={status}); no QA retry or duplicate GPU dispatch was started. "
+            f"{producer.redact_sensitive_text(raw, limit=800)}"
+        )
     pending['status'] = 'gpu_running'
-    pending['retry_finalization_count'] = int(pending.get('retry_finalization_count', 0)) + 1
+    pending['retry_finalization_count'] = 1
     pending['retry_requested_at_ist'] = datetime.now(TZ).isoformat(timespec='seconds')
     pending.pop('finalize_error', None)
     write_json(PENDING, pending)
-    log('Explicit manual finalization retry requested. Previously delivered Reels will be skipped.')
+    log('One bounded QA-only retry requested for the existing completed GPU output; no new GPU dispatch will occur.')
     return poll_and_finalize()
 
 def self_test() -> int:
@@ -1560,11 +1654,13 @@ def self_test() -> int:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('command', choices=['plan', 'plan-one', 'poll-finalize', 'retry-finalize', 'repair-rhythm-finalize', 'repair-scene-voiceover-finalize', 'repair-scene-6-voiceover-finalize', 'repair-scene-6-voiceover-followup-finalize', 'rebuild-rejected-timing', 'retry-gpu', 'resume-checkpoint', 'resolve-dispatch-running', 'resolve-dispatch-not-started', 'preflight'])
+    parser.add_argument('command', choices=['plan', 'plan-one', 'poll-finalize', 'retry-finalize', 'repair-rhythm-finalize', 'repair-scene-voiceover-finalize', 'repair-scene-6-voiceover-finalize', 'repair-scene-6-voiceover-followup-finalize', 'rebuild-rejected-timing', 'retry-gpu', 'resume-checkpoint', 'resolve-dispatch-running', 'resolve-dispatch-not-started', 'preflight', 'preflight-hf-models'])
     args = parser.parse_args()
     try:
         if args.command == 'preflight':
             return self_test()
+        if args.command == 'preflight-hf-models':
+            return preflight_hf_models()
         if args.command == 'plan':
             return plan_week(3)
         if args.command == 'plan-one':
