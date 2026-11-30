@@ -172,14 +172,21 @@ class P0ReliabilityIntegrationTests(unittest.TestCase):
             self.assertEqual(saved["job_id"], "saved-checkpoint-job")
 
     def test_reel_qa_and_telegram_delivery_guards_fail_closed(self):
-        studio_pipeline.ensure_reel_qa_passed({"technical": {"technical_checks_passed": True}})
-        with self.assertRaisesRegex(RuntimeError, "technical QA"):
+        valid_technical = {
+            "technical_checks_passed": True,
+            "rendered_frame_visual_qa": {"status": "reviewed", "critical_issue": False},
+            "full_video_motion_diagnostics": {"status": "passed"},
+            "ocr_qa": {"status": "passed"},
+            "local_hindi_asr_transcript_qa": {"status": "likely_match"},
+            "sha256": "a" * 64,
+        }
+        self.assertTrue(studio_pipeline.ensure_reel_qa_passed({"technical": valid_technical}))
+        with self.assertRaisesRegex(RuntimeError, "Technical QA"):
             studio_pipeline.ensure_reel_qa_passed({"technical": {"technical_checks_passed": False}})
         with self.assertRaisesRegex(RuntimeError, "visual QA"):
-            studio_pipeline.ensure_reel_qa_passed({"technical": {
-                "technical_checks_passed": True,
-                "rendered_frame_visual_qa": {"status": "warning"},
-            }})
+            bad_visual = dict(valid_technical)
+            bad_visual["rendered_frame_visual_qa"] = {"status": "not_completed"}
+            studio_pipeline.ensure_reel_qa_passed({"technical": bad_visual})
         studio_pipeline.ensure_complete_telegram_delivery({
             "video": True, "cover": True, "message": True, "publish_kit": True
         })
