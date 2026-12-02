@@ -405,7 +405,6 @@ jobs:
             data/pending_gpu_job.json
             data/history.json
             data/performance_log.csv
-          retention-days: 7
           if-no-files-found: ignore
 
       - name: Detect newly generated narration cache entries
