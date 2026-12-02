@@ -3,6 +3,7 @@ name: BINA SHOR KE — GPU Poll, Final Edit, QA and Telegram
 on:
   push:
     branches:
+      - repair/wan22-hf-revision-lock-20261130
       - repair/laddu-3d-openrouter-hf-preflight-20261130
     paths:
       - "data/poll_existing_gpu_job.json"
