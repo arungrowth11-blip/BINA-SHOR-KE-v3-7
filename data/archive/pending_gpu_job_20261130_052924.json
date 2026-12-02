@@ -1,0 +1,74 @@
+{
+  "job_id": "20261130_052924",
+  "created_at_ist": "2026-11-30T05:34:26+05:30",
+  "requested_at_ist": "2026-11-30T05:29:21+05:30",
+  "dispatched_at_ist": "2026-11-30T05:34:28+05:30",
+  "completed_at_ist": "2026-11-30T07:24:18+05:30",
+  "status": "qa_rejected",
+  "kaggle_kernel_id": "arunkumar12051990/bina-shor-ke-private-cinematic-scene-worker",
+  "manifest": {
+    "job_id": "20261130_052924",
+    "status": "complete",
+    "reels": [
+      {
+        "reel_id": "reel_01_052924",
+        "title": "बीस लड्डुओं का चोर"
+      }
+    ]
+  },
+  "reels": [
+    {
+      "reel_id": "reel_01_052924",
+      "title": "बीस लड्डुओं का चोर",
+      "delivery_status": "review_delivered",
+      "delivery_steps": {
+        "video": true,
+        "cover": true,
+        "message": true,
+        "publish_kit": true
+      },
+      "delivery_completed_at_ist": "2026-11-30T07:24:15+05:30",
+      "telegram_delivered": true,
+      "qa_passed": false,
+      "owner_approved": false,
+      "qa_status": "rejected",
+      "qa_rejection_reason": "Terminal QA rejection of job 20261130_052924. Kaggle output was COMPLETE and a 29.111654-second H.264/AAC MP4 was built, but Gemini rendered-frame visual QA returned not_completed after a provider timeout; local Hindi ASR was review_required (CER 0.2783; 88 recognized versus 115 expected characters; final beat not present in transcript); independent Tesseract spot-check did not recover expected captions for beats 4 and 6; sampled frames did not clearly satisfy the requested visibly stylized-realistic volumetric 3D animated look and adult-cast/identity continuity could not be verified. Motion diagnostics passed and technical MP4 validation passed. Telegram review kit was delivered, but it was review-only and not published. Do not retry-finalize or reuse any imagery/audio from this job; use a fresh plan.",
+      "artifact_id": 15341125997,
+      "artifact_name": "bsk-laddu-one-reel-6",
+      "final_mp4_sha256": "9ddce0bd674a1f9b6bbb936161a3558ca42e097ffc40c28128f6c2513d3bdcb4",
+      "mp4": {
+        "duration_seconds": 29.111654,
+        "width": 1080,
+        "height": 1920,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "audio_sample_rate": 96000,
+        "audio_channels": 1,
+        "size_bytes": 8540084
+      },
+      "qa_evidence": {
+        "visual_qa": "not_completed",
+        "motion_qa": "passed",
+        "ocr_qa": "failed",
+        "ocr_failed_beats": [
+          4,
+          6
+        ],
+        "audio_qa": "review_required",
+        "audio_character_error_rate": 0.2783,
+        "expected_characters": 115,
+        "transcribed_characters": 88,
+        "technical_checks_passed": true
+      }
+    }
+  ],
+  "qa_rejection_reason": "Terminal QA rejection of job 20261130_052924. Kaggle output was COMPLETE and a 29.111654-second H.264/AAC MP4 was built, but Gemini rendered-frame visual QA returned not_completed after a provider timeout; local Hindi ASR was review_required (CER 0.2783; 88 recognized versus 115 expected characters; final beat not present in transcript); independent Tesseract spot-check did not recover expected captions for beats 4 and 6; sampled frames did not clearly satisfy the requested visibly stylized-realistic volumetric 3D animated look and adult-cast/identity continuity could not be verified. Motion diagnostics passed and technical MP4 validation passed. Telegram review kit was delivered, but it was review-only and not published. Do not retry-finalize or reuse any imagery/audio from this job; use a fresh plan.",
+  "qa_rejected_at_ist": "2026-11-30T07:39:13+05:30",
+  "artifact_id": 15341125997,
+  "artifact_name": "bsk-laddu-one-reel-6",
+  "final_mp4_sha256": "9ddce0bd674a1f9b6bbb936161a3558ca42e097ffc40c28128f6c2513d3bdcb4",
+  "telegram_review_kit_delivered": true,
+  "owner_approved": false,
+  "paid_fallback_used": false,
+  "facebook_published": false
+}

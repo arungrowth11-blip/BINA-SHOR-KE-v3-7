@@ -22,10 +22,12 @@ KAGGLE_INPUT_ROOT = Path('/kaggle/input')
 HF_CACHE = Path('/kaggle/temp/bsk-hf-cache')
 NEGATIVE = (
     "text, subtitles, caption, watermark, logo, words, signs with readable text, "
-    "cartoon, illustration, CGI, plastic skin, waxy face, over-smoothing, over-sharpening, "
-    "warped architecture, flicker, strobing, jitter, rubber motion, morphing objects, "
-    "extra fingers, malformed hands, fused fingers, duplicated people, distorted faces, "
-    "unrealistic physics, unnatural reflections, blurry, low-resolution, oversaturated"
+    "flat 2D illustration, 2.5D, parallax, cutout animation, paper-doll motion, still image, slideshow, "
+    "live-action footage, photographed actors, photoreal live-action cinema, "
+    "overly cartoonish proportions, toy-like plastic figures, low-poly geometry, flat cel shading, anime, "
+    "waxy skin, over-smoothing, over-sharpening, warped architecture, flicker, strobing, jitter, "
+    "rubber motion, morphing objects, extra fingers, malformed hands, fused fingers, duplicated people, "
+    "distorted faces, unrealistic physics, unnatural reflections, blurry, low-resolution, oversaturated"
 )
 
 
@@ -195,15 +197,22 @@ def restore_checkpoint_dataset(result_manifest: dict):
     print(f'Restored {len(entries)} verified scene checkpoints from private Kaggle dataset {dataset_id}.', flush=True)
 
 
+def safe_error_text(value, limit=5000):
+    text_value = str(value or '')
+    text_value = re.sub(r'(?i)([?&](?:key|api_key|token|access_token|secret|password)=)[^&\s]+', r'\1[REDACTED]', text_value)
+    text_value = re.sub(r'(?i)(authorization\s*[:=]\s*bearer\s+)[A-Za-z0-9._~+/-]+', r'\1[REDACTED]', text_value)
+    return text_value[:limit]
+
+
 def send_failure_file(exc: Exception, result_manifest: dict | None = None):
     OUT.mkdir(parents=True, exist_ok=True)
     if result_manifest is not None:
         try:
             write_checkpoint_manifest(result_manifest, 'partial')
         except Exception as checkpoint_exc:
-            print(f'Checkpoint inventory warning: {checkpoint_exc}', flush=True)
+            print(f'Checkpoint inventory warning: {safe_error_text(checkpoint_exc, 400)}', flush=True)
     write_json(OUT / 'GPU_JOB_ERROR.json', {
-        'status': 'failed', 'error_type': type(exc).__name__, 'error': str(exc)[:5000],
+        'status': 'failed', 'error_type': type(exc).__name__, 'error': safe_error_text(exc),
         'stage': 'kaggle_gpu_render', 'manifest_id': MANIFEST.get('job_id'),
     })
 
@@ -280,14 +289,22 @@ def install_comfyui():
 
     # Resolve large licensed model files into Hugging Face cache and symlink them into ComfyUI model folders.
     from huggingface_hub import hf_hub_download
-    paths = {
-        'unet': ('timfromhcs/Wan2.2-TI2V-5B-GGUF', 'Wan2.2-TI2V-5B-Q4_K_M.gguf', COMFY / 'models' / 'unet' / 'Wan2.2-TI2V-5B-Q4_K_M.gguf'),
-        'clip': ('Comfy-Org/Wan_2.2_ComfyUI_Repackaged', 'split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors', COMFY / 'models' / 'text_encoders' / 'umt5_xxl_fp8_e4m3fn_scaled.safetensors'),
-        'vae': ('Comfy-Org/Wan_2.2_ComfyUI_Repackaged', 'split_files/vae/wan2.2_vae.safetensors', COMFY / 'models' / 'vae' / 'wan2.2_vae.safetensors'),
+    destinations = {
+        'unet': COMFY / 'models' / 'unet' / 'Wan2.2-TI2V-5B-Q4_K_M.gguf',
+        'clip': COMFY / 'models' / 'text_encoders' / 'umt5_xxl_fp8_e4m3fn_scaled.safetensors',
+        'vae': COMFY / 'models' / 'vae' / 'wan2.2_vae.safetensors',
     }
+    sources = lock.get('model_sources') if isinstance(lock.get('model_sources'), dict) else {}
+    if set(sources) != {'unet', 'clip', 'vae'}:
+        raise RuntimeError('Toolchain lock must provide explicit Hugging Face repo_id and filename for UNET, CLIP and VAE.')
     model_revisions = {}
     locked_revisions = lock.get('model_revisions') if isinstance(lock.get('model_revisions'), dict) else {}
-    for key, (repo, filename, dest) in paths.items():
+    for key, dest in destinations.items():
+        source = sources.get(key) if isinstance(sources.get(key), dict) else {}
+        repo = str(source.get('repo_id', '')).strip()
+        filename = str(source.get('filename', '')).strip()
+        if not repo or not filename or filename.startswith('/') or '..' in Path(filename).parts:
+            raise RuntimeError(f'Invalid locked Hugging Face repository/file mapping for {key}.')
         dest.parent.mkdir(parents=True, exist_ok=True)
         revision = validate_model_revision(key, locked_revisions.get(key))
         if dest.exists() or dest.is_symlink():
@@ -301,7 +318,7 @@ def install_comfyui():
                 model_revisions[key] = actual_revision
                 continue
             raise RuntimeError(f'Model path already exists as a non-symlink; refusing to guess revision: {dest}')
-        print(f'Downloading model component: {key} ({repo}/{filename})' + (f' at locked revision {revision}' if revision else ' at current revision for first lock'))
+        print(f'Downloading model component: {key} ({repo}/{filename}) at locked revision {revision}')
         kwargs = {'repo_id': repo, 'filename': filename, 'cache_dir': str(HF_CACHE)}
         if revision:
             kwargs['revision'] = revision
@@ -318,6 +335,7 @@ def install_comfyui():
         'comfyui_commit': comfy_sha,
         'comfyui_gguf_commit': gguf_sha,
         'model_revisions': model_revisions,
+        'model_sources': sources,
         'runtime_packages': runtime_package_versions(),
     }
 
@@ -371,8 +389,8 @@ SHOT_COVERAGE = {
         "to the same subject and the next causal action. Do not invent a second person or new event."
     ),
     3: (
-        "DETAIL INSERT: use a close detail of the story-bearing object, practical action or restrained hand gesture "
-        "that adds new information. Do not create readable writing, phone UI or extra props."
+        "DETAIL INSERT: use a close detail of the story-bearing object, practical action or expressive hand gesture "
+        "that adds new information. Keep the hand anatomically sound and visibly moving; do not create readable writing, phone UI or extra props."
     ),
     4: (
         "CONSEQUENCE COVERAGE: show the consequence or changed relationship through a compatible medium-close, "
@@ -380,7 +398,7 @@ SHOT_COVERAGE = {
     ),
     5: (
         "TURNING-POINT COVERAGE: use a tighter reaction or meaningful gesture to make the choice visible; "
-        "keep acting restrained and physically natural, with no exaggerated facial performance."
+        "use expressive but physically coherent 3D facial and body acting, with no rubbery or exaggerated motion."
     ),
     6: (
         "PAYOFF / VISUAL ECHO: compose a deliberate closing image that echoes the opening subject, object or space "
@@ -415,9 +433,14 @@ def build_api_workflow(objects, beat, story, scene_index, prefix):
     total_scenes = len(story.get('beats', [])) or 6
     coverage = shot_coverage_instruction(scene_index, total_scenes)
     style = (
-        'Photoreal live-action cinema, physically plausible natural movement, realistic skin and material texture, '
-        'subtle sensor grain, practical motivated lighting, restrained film colour science, natural imperfect detail. '
-        'Vertical 9:16 composition, one clear action, clean visual hierarchy. No text or typography is to appear in-frame. '
+        'High-end stylized-realistic volumetric 3D computer-animated feature film. Every person must read as a clearly '
+        'CG 3D adult human character, not a photographed actor: dimensional facial structure, expressive eyes and brows, '
+        'believable adult proportions, detailed PBR skin and fabric materials, subtle subsurface skin shading, sculpted '
+        'hair, soft global illumination, volumetric depth, physically coherent shadows and contact. '
+        'Show continuous visible animation: breathing, eye movement, hand gestures, weight shifts, head turns and '
+        'natural secondary motion in clothing and hair; do not hold a still pose. Keep the look premium and grounded, '
+        'not childish or exaggerated. Vertical 9:16 composition, one clear action, clean visual hierarchy. '
+        'No text or typography is to appear in-frame. Never switch to live-action or photographic realism. '
     )
     full_prompt = (
         f"{style}\nCONTINUITY / LOOK BIBLE: {bible}"
@@ -425,7 +448,9 @@ def build_api_workflow(objects, beat, story, scene_index, prefix):
         f"\nSHOT {scene_index}: {prompt_text}"
         "\nCamera coverage is guidance only: preserve the exact beat, action and subject from the shot prompt. "
         "Do not add people, props, dialogue or events merely to satisfy the shot function. "
-        "Keep the same character appearance, clothing, environment and restrained visual treatment across scenes. "
+        "Keep the same clearly CG 3D adult character identities, facial structure, body proportions, clothing, "
+        "environment and stylized-realistic animated treatment across scenes. Use expressive but physically coherent "
+        "body acting and continuous motion; do not freeze into a poster-like pose. Never switch to live-action footage. "
         "No readable text, subtitles, logos or watermarks."
     )
     seed = int(hashlib.sha256(f"{MANIFEST.get('job_id')}|{story['reel_id']}|{scene_index}|{prompt_text}".encode()).hexdigest()[:15], 16) % (2**63 - 1)

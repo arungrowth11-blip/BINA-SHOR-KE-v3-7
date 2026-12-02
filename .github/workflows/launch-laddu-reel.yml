@@ -2,7 +2,7 @@ name: BINA SHOR KE — Owner-Directed Laddu Reel
 
 on:
   push:
-    branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130, repair/strict-qa-ocr-audio-laddu-20261130]
+    branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130, repair/strict-qa-ocr-audio-laddu-20261130, repair/laddu-3d-openrouter-hf-preflight-20261130]
     paths:
       - "data/launch_laddu_reel.json"
   pull_request:
@@ -25,6 +25,9 @@ jobs:
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      BSK_OPENROUTER_FREE_ONLY: "true"
+      BSK_REQUIRE_OPENROUTER_KEY: "true"
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_WORKERS_AI_FREE_ONLY: ${{ secrets.CF_WORKERS_AI_FREE_ONLY }}
@@ -99,6 +102,25 @@ jobs:
               print(f"YAML OK: {path}")
           PY
 
+      - name: Pre-dispatch Hugging Face and free-provider preflight
+        shell: bash
+        run: |
+          python scripts/studio_pipeline.py preflight-hf-models
+          python - <<'PY'
+          import os, sys
+          checks = ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "TELEGRAM_BOT_TOKEN", "KAGGLE_USERNAME", "KAGGLE_KEY")
+          for name in checks:
+              print(f"{name}: {'present' if os.getenv(name, '').strip() else 'missing'}")
+          if not os.getenv("OPENROUTER_API_KEY", "").strip():
+              raise SystemExit("OPENROUTER_API_KEY is required; no provider request or GPU dispatch was started.")
+          if os.getenv("BSK_OPENROUTER_FREE_ONLY", "").lower() != "true":
+              raise SystemExit("BSK_OPENROUTER_FREE_ONLY must be true.")
+          if not os.getenv("GEMINI_API_KEY", "").strip():
+              raise SystemExit("GEMINI_API_KEY is required for the configured Hindi TTS path.")
+          if not os.getenv("TELEGRAM_BOT_TOKEN", "").strip():
+              raise SystemExit("TELEGRAM_BOT_TOKEN is required for review-kit delivery.")
+          PY
+
       - name: Verify current failed Kaggle job is terminal and archive its evidence
         id: archive
         shell: bash
@@ -114,7 +136,7 @@ jobs:
           import studio_pipeline as sp
 
           state = sp.load_json(sp.PENDING, {}) or {}
-          allowed_pending_statuses = {"gpu_failed", "finalize_failed", "qa_rejected", "archived_abandoned"}
+          allowed_pending_statuses = {"gpu_failed", "finalize_failed", "qa_rejected", "gpu_running", "archived_abandoned"}
           prior_status = str(state.get("status", "")).strip()
           if prior_status not in allowed_pending_statuses:
               raise SystemExit(
@@ -134,7 +156,7 @@ jobs:
               if (not archive_path.exists()
                       or archived.get("job_id") != job_id
                       or archived.get("status") != state.get("archived_job_status")
-                      or state.get("archived_job_status") not in {"gpu_failed", "finalize_failed", "qa_rejected"}
+                      or state.get("archived_job_status") not in {"gpu_failed", "finalize_failed", "qa_rejected", "gpu_running"}
                       or recorded_terminal not in {"COMPLETE", "ERROR", "CANCELLED"}):
                   raise SystemExit("Archived pending state lacks matching terminal evidence; refusing to dispatch.")
               if any(reel.get("qa_passed") is True or reel.get("owner_approved") is True for reel in state.get("reels", []) if isinstance(reel, dict)):
@@ -158,7 +180,7 @@ jobs:
           if not kernel_id:
               raise SystemExit("Pending job has no Kaggle kernel id; refusing to start a second GPU job.")
           status, raw = sp.kaggle_status(kernel_id)
-          print(f"Current failed Kaggle kernel status: {status}")
+          print(f"Current Kaggle kernel status: {status}")
           if status in {"RUNNING", "QUEUED", "COMPILING", "CREATED", "UNKNOWN"}:
               raise SystemExit(
                   "The previous Kaggle kernel is not confirmed terminal. The official Kaggle CLI has no "
@@ -252,6 +274,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: bsk-laddu-one-reel-${{ github.run_number }}
+          retention-days: 1
           path: |
             data/pending_gpu_job.json
             data/archive/**

@@ -53,8 +53,19 @@ class CameraCoverageTests(unittest.TestCase):
             self.assertIn(runner["shot_coverage_instruction"](scene_index, 6), prompt)
             self.assertIn(f"SHOT {scene_index}:", prompt)
             self.assertIn("Do not add people, props, dialogue or events", prompt)
+            self.assertIn("High-end stylized-realistic volumetric 3D", prompt)
+            self.assertIn("CG 3D adult human character", prompt)
+            self.assertIn("Never switch to live-action", prompt)
+            self.assertNotIn("Photoreal live-action cinema", prompt)
             prompts.append(prompt)
         self.assertEqual(len(prompts), 6)
+
+    def test_negative_prompt_excludes_2_5d_parallax_slideshow_and_live_action(self):
+        runner = load_gpu_runner_namespace()
+        negative = runner["NEGATIVE"].lower()
+        for token in ("2.5d", "parallax", "slideshow", "live-action footage", "photographed actors"):
+            self.assertIn(token, negative)
+        self.assertNotIn("cgi,", negative)
 
 
 
@@ -90,6 +101,9 @@ class HuggingFaceRevisionTests(unittest.TestCase):
         for key in ("unet", "clip", "vae"):
             self.assertRegex(lock["model_revisions"][key], r"^[0-9a-f]{40}$")
         self.assertEqual(lock["model_revisions"]["clip"], lock["model_revisions"]["vae"])
+        self.assertEqual(lock["model_sources"]["unet"]["repo_id"], "timfromhcs/Wan2.2-TI2V-5B-GGUF")
+        self.assertEqual(lock["model_sources"]["clip"]["filename"], "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors")
+        self.assertEqual(lock["model_sources"]["vae"]["filename"], "split_files/vae/wan2.2_vae.safetensors")
 
 
 if __name__ == "__main__":
