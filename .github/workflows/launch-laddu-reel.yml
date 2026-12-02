@@ -285,7 +285,6 @@ jobs:
             kaggle_kernel/studio_kaggle.py
             kaggle_kernel/kernel-metadata.json
             output/**
-          retention-days: 7
           if-no-files-found: ignore
 
       - name: Persist state and consume one-shot launch marker
