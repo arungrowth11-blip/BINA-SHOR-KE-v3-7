@@ -2,7 +2,7 @@
   "job_id": "20261130_113340",
   "created_at_ist": "2026-11-30T11:36:20+05:30",
   "requested_at_ist": "2026-11-30T11:33:37+05:30",
-  "status": "gpu_complete",
+  "status": "qa_rejected",
   "kaggle_kernel_id": "arunkumar12051990/bina-shor-ke-private-cinematic-scene-worker",
   "manifest": {
     "job_id": "20261130_113340",
@@ -231,7 +231,224 @@
           "scene_index": 6
         }
       ],
-      "delivery_status": "planned"
+      "delivery_status": "planned",
+      "output_directory": "output/20261202_2033_1_reel-1",
+      "qa_evidence": {
+        "title": "बीस लड्डुओं का चोर",
+        "visual_qa": {
+          "status": "not_completed",
+          "reason": "OpenRouter free-only allowlist exhausted: OpenRouter model google/gemma-4-26b-a4b-it:free HTTP 429: {\"error\":{\"message\":\"Provider returned error\",\"code\":429,\"metadata\":{\"raw\":\"google/gemma-4-26b-a4b-it:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspac | OpenRouter model google/gemma-4-31b-it:free HTTP 429: {\"error\":{\"message\":\"Provider returned error\",\"code\":429,\"metadata\":{\"raw\":\"google/gemma-4-31",
+          "human_review_required": true,
+          "full_video_motion_diagnostics": {
+            "status": "passed",
+            "black_intervals_seconds": [],
+            "long_freeze_intervals_seconds": [],
+            "full_video_scanned": true,
+            "human_review_required": true,
+            "note": "Black/freeze detection is a technical signal; deliberate fades or locked-off shots can be valid. It does not assess cinematic taste or all motion artefacts."
+          }
+        },
+        "motion_qa": {
+          "status": "passed",
+          "black_intervals_seconds": [],
+          "long_freeze_intervals_seconds": [],
+          "full_video_scanned": true,
+          "human_review_required": true,
+          "note": "Black/freeze detection is a technical signal; deliberate fades or locked-off shots can be valid. It does not assess cinematic taste or all motion artefacts."
+        },
+        "ocr_qa": {
+          "status": "failed",
+          "engine": "Tesseract OCR hin+eng, page segmentation mode 6",
+          "sampled_frames": 12,
+          "required_caption_coverage_per_beat": 0.4,
+          "failed_beats": [
+            3
+          ],
+          "per_beat": [
+            {
+              "beat": 1,
+              "best_frame": "frame_2.jpg",
+              "best_expected_caption_coverage": 1.0,
+              "passed": true,
+              "frames": [
+                {
+                  "frame": "frame_1.jpg",
+                  "ocr_text": "| पं\neS | बीस aay, ठीक से रखे\n|,\n_ =e Tr\nमरा 5 “\nT] hn 4 7\n( Sp ti ff\n7 | a .\nI बीस ' ann\nfa a= —\n= ;",
+                  "best_expected_caption_coverage": 0.75
+                },
+                {
+                  "frame": "frame_2.jpg",
+                  "ocr_text": "i\nकं NOTE | बीस लड्डू, ठीक से रखे\n¥\nश्र ~ ca रस\nJ बीस लड्डू कहाँ. ; l\n; ४ ie ay\nei 5 ~\nJ ak",
+                  "best_expected_caption_coverage": 1.0
+                }
+              ]
+            },
+            {
+              "beat": 2,
+              "best_frame": "frame_4.jpg",
+              "best_expected_caption_coverage": 1.0,
+              "passed": true,
+              "frames": [
+                {
+                  "frame": "frame_3.jpg",
+                  "ocr_text": "=\nरु ) a हे\np 4 aa m\n4\n, =",
+                  "best_expected_caption_coverage": 0.0
+                },
+                {
+                  "frame": "frame_4.jpg",
+                  "ocr_text": "KEYWORD | खाली टनि\nPN\n“25>\n‘my Os\n| hp डबिबा खाली, चार, dy\n4 ह लोग — छा\n। Af = ०]\nPf .\n4\nA",
+                  "best_expected_caption_coverage": 1.0
+                }
+              ]
+            },
+            {
+              "beat": 3,
+              "best_frame": null,
+              "best_expected_caption_coverage": 0.0,
+              "passed": false,
+              "frames": [
+                {
+                  "frame": "frame_5.jpg",
+                  "ocr_text": "¢ 7\n, \"हु\n| सै, ४ i\n6\n7 7\n|",
+                  "best_expected_caption_coverage": 0.0
+                },
+                {
+                  "frame": "frame_6.jpg",
+                  "ocr_text": "Wi j J\n» tw,\n=\n;",
+                  "best_expected_caption_coverage": 0.0
+                }
+              ]
+            },
+            {
+              "beat": 4,
+              "best_frame": "frame_7.jpg",
+              "best_expected_caption_coverage": 1.0,
+              "passed": true,
+              "frames": [
+                {
+                  "frame": "frame_7.jpg",
+                  "ocr_text": "सोनू ने कहा दाँत\nदर्द",
+                  "best_expected_caption_coverage": 1.0
+                },
+                {
+                  "frame": "frame_8.jpg",
+                  "ocr_text": "NOTE | EY बहाना\n|] i)\nf |\nसोनू ने कहा दाँत\nae\nee",
+                  "best_expected_caption_coverage": 0.75
+                }
+              ]
+            },
+            {
+              "beat": 5,
+              "best_frame": "frame_10.jpg",
+              "best_expected_caption_coverage": 1.0,
+              "passed": true,
+              "frames": [
+                {
+                  "frame": "frame_9.jpg",
+                  "ocr_text": "owe (, |\n|; ।\nबूंदी पीछे, बाऊजी\neat",
+                  "best_expected_caption_coverage": 0.75
+                },
+                {
+                  "frame": "frame_10.jpg",
+                  "ocr_text": "=\n\n, (e =\n\nA =\n\nKeyword | बूंदी का नशिन| | A\nGe a\nथी |\n\n। बूंदी पीछे, बाऊजी |\n| ‘al",
+                  "best_expected_caption_coverage": 1.0
+                }
+              ]
+            },
+            {
+              "beat": 6,
+              "best_frame": "frame_11.jpg",
+              "best_expected_caption_coverage": 1.0,
+              "passed": true,
+              "frames": [
+                {
+                  "frame": "frame_11.jpg",
+                  "ocr_text": "| i ‘|\ni. ed [os\n9\n। हे LO.\nia = ; a be= |\nकमला ने कहा जाँच\nदोबारा",
+                  "best_expected_caption_coverage": 1.0
+                },
+                {
+                  "frame": "frame_12.jpg",
+                  "ocr_text": "७४५ SHOR KE ill oar\n= of\nहे z ee 4 |\n5 Ki vit q\nकमला ने कहा जाँच है\nदोबारा",
+                  "best_expected_caption_coverage": 1.0
+                }
+              ]
+            }
+          ],
+          "human_review_required": true,
+          "threshold_note": "At least one of two sampled frames per beat must recover >=40% of the expected screen/overlay caption tokens. Gemini visual QA separately checks glyph quality, clipping, contrast and safe margins."
+        },
+        "audio_qa": {
+          "status": "likely_match",
+          "model": "large-v3-turbo",
+          "engine": "faster-whisper CPU int8, independently transcribed six beats",
+          "language": "hi",
+          "language_probability": 1.0,
+          "character_error_rate": 0.0696,
+          "expected_characters": 115,
+          "transcribed_characters": 114,
+          "per_beat": [
+            {
+              "beat": 1,
+              "expected": "कमला ने सुबह बीस लड्डू डिब्बे में रखे थे।",
+              "transcript": "कमला ने सुबह बीस लड्डू डिब्बे में रखे थे",
+              "character_error_rate": 0.0,
+              "language": "hi",
+              "language_probability": 1.0,
+              "passed": true
+            },
+            {
+              "beat": 2,
+              "expected": "शाम तक डिब्बा खाली था, घर में चार लोग थे।",
+              "transcript": "शाम तक डिब्बा खाली था, घर में चार लोग थे.",
+              "character_error_rate": 0.0,
+              "language": "hi",
+              "language_probability": 1.0,
+              "passed": true
+            },
+            {
+              "beat": 3,
+              "expected": "रिया ने मुस्कराकर कहा, चोर यहीं बैठा है।",
+              "transcript": "रिया ने मुसकरा कर कहा, चोर यहीं बैठा है।",
+              "character_error_rate": 0.0,
+              "language": "hi",
+              "language_probability": 1.0,
+              "passed": true
+            },
+            {
+              "beat": 4,
+              "expected": "सोनू ने मुँह छिपाया, बोला दाँत में दर्द है।",
+              "transcript": "सोनु ने मूँ चिपाया, बोला, तांत में दर्द है.",
+              "character_error_rate": 0.1765,
+              "language": "hi",
+              "language_probability": 1.0,
+              "passed": true
+            },
+            {
+              "beat": 5,
+              "expected": "परदे के पीछे बूंदी मिली, बाऊजी वहीं चबा रहे थे।",
+              "transcript": "बर्दे के पीछे बूंदी मिली, पाउची वहीं चबा रहे थे।",
+              "character_error_rate": 0.2,
+              "language": "hi",
+              "language_probability": 1.0,
+              "passed": true
+            },
+            {
+              "beat": 6,
+              "expected": "कमला ने पूछा, बीसों? बाऊजी बोले, जाँच दोबारा करनी पड़ी।",
+              "transcript": "कमला ने पूछा, बी सो? बाउजी बोले, जांच दोबारा करनी पड़ी.",
+              "character_error_rate": 0.0435,
+              "language": "hi",
+              "language_probability": 1.0,
+              "passed": true
+            }
+          ],
+          "transcript": "कमला ने सुबह बीस लड्डू डिब्बे में रखे थे शाम तक डिब्बा खाली था, घर में चार लोग थे. रिया ने मुसकरा कर कहा, चोर यहीं बैठा है। सोनु ने मूँ चिपाया, बोला, तांत में दर्द है. बर्दे के पीछे बूंदी मिली, पाउची वहीं चबा रहे थे। कमला ने पूछा, बी सो? बाउजी बोले, जांच दोबारा करनी पड़ी.",
+          "human_review_required": true,
+          "threshold_note": "All six lines must be detected; overall CER <= 0.18, per-beat CER <= 0.25, and Hindi probability >= 0.70. This checks transcript coverage, not voice naturalness or lip-sync; owner listening remains required."
+        },
+        "final_mp4_sha256": "139d55a06b5f54d83f4d8a9adbc88b80c863889d2947f793b99bf147159a2c8f",
+        "human_review_required": true
+      }
     }
   ],
   "policy": {
@@ -250,5 +467,8 @@
       "action": "retry finalization only after exact-identity preflight-lock backfill fix; remote Kaggle previously verified COMPLETE"
     }
   ],
-  "last_finalize_retry_reason": "Same completed Kaggle job; no GPU redispatch. The legacy manifest omitted model_sources, now safely backfilled only from exact matching preflight-verified immutable model revisions and source commits."
+  "last_finalize_retry_reason": "Same completed Kaggle job; no GPU redispatch. The legacy manifest omitted model_sources, now safely backfilled only from exact matching preflight-verified immutable model revisions and source commits.",
+  "active_finalizing_reel_id": "reel_01_113340",
+  "qa_rejection_reason": "RuntimeError: Rendered-frame visual QA did not complete with an explicit pass; the Reel was not added to the publish kit. Preserve the GPU output and retry QA only once.",
+  "qa_rejected_at_ist": "2026-12-02T20:36:20+05:30"
 }
