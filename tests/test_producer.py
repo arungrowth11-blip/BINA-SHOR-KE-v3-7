@@ -20,6 +20,13 @@ class FactoryLogicTests(unittest.TestCase):
         producer._PROVIDER_COOLDOWN_UNTIL.clear()
         producer._PROVIDER_DISABLED_THIS_RUN.clear()
         producer._LAST_TEXT_PROVIDER_USED = None
+        # Never let unit tests use the real repository OpenRouter secret.
+        # Tests that exercise OpenRouter must provide an explicit mock key.
+        self._original_openrouter_api_key = producer.OPENROUTER_API_KEY
+        producer.OPENROUTER_API_KEY = ""
+
+    def tearDown(self):
+        producer.OPENROUTER_API_KEY = self._original_openrouter_api_key
 
     def sample_concept(self):
         voice = [
