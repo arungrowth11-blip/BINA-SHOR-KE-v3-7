@@ -120,6 +120,40 @@ class P0ReliabilityIntegrationTests(unittest.TestCase):
             saved = json.loads(history_path.read_text(encoding="utf-8"))
             self.assertEqual(saved["one_reel_qualification"]["reel_id"], "reel_01_pilot")
 
+    def test_legacy_completed_gpu_manifest_backfills_sources_only_on_exact_lock_match(self):
+        revisions = {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40}
+        sources = {
+            "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+            "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+            "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+        }
+        locked = {
+            "status": "locked",
+            "comfyui_commit": "a" * 40,
+            "comfyui_gguf_commit": "b" * 40,
+            "model_revisions": revisions,
+            "model_sources": sources,
+        }
+        legacy_manifest = {
+            "job_id": "legacy-complete-job",
+            "comfyui_commit": "a" * 40,
+            "comfyui_gguf_commit": "b" * 40,
+            "model_revisions": revisions,
+            # Older worker omitted model_sources; all other immutable identity is retained.
+        }
+
+        with tempfile.TemporaryDirectory() as folder:
+            lock_path = Path(folder) / "toolchain_lock.json"
+            lock_path.write_text(json.dumps(locked), encoding="utf-8")
+            with patch.object(studio_pipeline, "TOOLCHAIN_LOCK", lock_path):
+                result = studio_pipeline.verify_or_lock_toolchain(legacy_manifest, "legacy-complete-job")
+                self.assertEqual(result["model_sources"], sources)
+
+                mismatched = dict(legacy_manifest)
+                mismatched["model_revisions"] = {**revisions, "clip": "f" * 40}
+                with self.assertRaisesRegex(RuntimeError, "no exact preflight-verified lock can safely backfill"):
+                    studio_pipeline.verify_or_lock_toolchain(mismatched, "mismatched-job")
+
     def test_five_scene_one_reel_can_produce_a_gpu_benchmark(self):
         """A valid one-Reel story may have five beats; do not make the weekly gate impossible."""
         with tempfile.TemporaryDirectory() as folder:
