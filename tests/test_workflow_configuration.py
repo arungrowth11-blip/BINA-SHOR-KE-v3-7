@@ -191,6 +191,9 @@ class WorkflowConfigTests(unittest.TestCase):
         self.assertIn("refusing to overwrite", body)
         self.assertNotIn('expected_id = "20261031_115742"', body)
         self.assertIn("python -m compileall -q scripts tests", body)
+        self.assertEqual(body.count("retention-days:"), 1)
+        poll_body = (ROOT / ".github" / "workflows" / "poll-gpu.yml").read_text(encoding="utf-8")
+        self.assertEqual(poll_body.count("retention-days:"), 1)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
