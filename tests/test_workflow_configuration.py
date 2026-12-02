@@ -23,6 +23,48 @@ class WorkflowConfigTests(unittest.TestCase):
             self.assertIn('BSK_OPENROUTER_FREE_ONLY: "true"', body)
 
 
+    def test_hf_and_free_provider_preflight_run_before_production_dispatch(self):
+        launch = (ROOT / ".github" / "workflows" / "launch-laddu-reel.yml").read_text(encoding="utf-8")
+        self.assertIn("python scripts/studio_pipeline.py preflight-hf-models", launch)
+        self.assertIn('BSK_REQUIRE_OPENROUTER_KEY: "true"', launch)
+        self.assertIn('OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}', launch)
+        self.assertIn('print(f"{name}:', launch)
+        self.assertLess(launch.index("preflight-hf-models"), launch.index("Verify current failed Kaggle job is terminal"))
+        self.assertLess(launch.index("OPENROUTER_API_KEY is required"), launch.index("python scripts/studio_pipeline.py plan-one"))
+
+        poll = (ROOT / ".github" / "workflows" / "poll-gpu.yml").read_text(encoding="utf-8")
+        self.assertIn('OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}', poll)
+        self.assertIn('BSK_OPENROUTER_FREE_ONLY: "true"', poll)
+        self.assertIn('BSK_REQUIRE_OPENROUTER_KEY: "true"', poll)
+        self.assertIn("Verify free-provider secrets without printing values", poll)
+
+        pipeline = (ROOT / "scripts" / "studio_pipeline.py").read_text(encoding="utf-8")
+        self.assertIn("hf_preflight = verify_hf_toolchain(saved_lock)", pipeline)
+        self.assertLess(pipeline.index("hf_preflight = verify_hf_toolchain(saved_lock)"), pipeline.index("build_kaggle_kernel(manifest)"))
+
+    def test_model_preflight_checks_openrouter_secret_without_exposing_value(self):
+        body = (ROOT / ".github" / "workflows" / "model-preflight.yml").read_text(encoding="utf-8")
+        self.assertIn("OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}", body)
+        self.assertIn("OPENROUTER_API_KEY: present", body)
+        self.assertIn("OPENROUTER_API_KEY: missing", body)
+        self.assertIn("no API request or GPU dispatch was attempted", body)
+        self.assertNotIn("echo $OPENROUTER_API_KEY", body)
+
+    def test_poll_only_push_trigger_is_bound_to_existing_kaggle_job(self):
+        body = (ROOT / ".github" / "workflows" / "poll-gpu.yml").read_text(encoding="utf-8")
+        self.assertIn("repair/laddu-3d-openrouter-hf-preflight-20261130", body)
+        self.assertIn('"data/poll_existing_gpu_job.json"', body)
+        self.assertIn("Verify explicit poll-only request matches the saved GPU job", body)
+        self.assertIn("poll-finalize", body)
+        self.assertNotIn("plan-one", body)
+        launch = (ROOT / ".github" / "workflows" / "launch-laddu-reel.yml").read_text(encoding="utf-8")
+        self.assertIn("repair/laddu-3d-openrouter-hf-preflight-20261130", launch)
+
+    def test_artifact_retention_is_reduced_after_secret_redaction_hardening(self):
+        for name in ("launch-laddu-reel.yml", "poll-gpu.yml", "weekly-factory.yml"):
+            body = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("retention-days: 1", body)
+
     def test_gpu_workflow_has_guarded_same_reel_retry_action(self):
         body = (ROOT / '.github' / 'workflows' / 'poll-gpu.yml').read_text(encoding='utf-8')
         self.assertIn('retry-gpu', body)
@@ -130,7 +172,7 @@ class WorkflowConfigTests(unittest.TestCase):
 
     def test_laddu_launch_archives_only_a_verified_terminal_failed_job(self):
         body = (ROOT / ".github" / "workflows" / "launch-laddu-reel.yml").read_text(encoding="utf-8")
-        self.assertIn("branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130, repair/strict-qa-ocr-audio-laddu-20261130]", body)
+        self.assertIn("branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130, repair/strict-qa-ocr-audio-laddu-20261130, repair/laddu-3d-openrouter-hf-preflight-20261130]", body)
         self.assertIn("types: [opened]", body)
         self.assertIn("ref: ${{ github.event.pull_request.head.sha || github.sha }}", body)
         self.assertIn('git fetch origin "$target_branch"', body)
@@ -138,7 +180,9 @@ class WorkflowConfigTests(unittest.TestCase):
         self.assertIn('git push origin "HEAD:$target_branch"', body)
         self.assertIn('tesseract-ocr-hin', body)
         self.assertIn('retry-finalize', body)
-        self.assertIn('allowed_pending_statuses = {"gpu_failed", "finalize_failed", "qa_rejected", "archived_abandoned"}', body)
+        self.assertIn('allowed_pending_statuses = {"gpu_failed", "finalize_failed", "qa_rejected", "gpu_running", "archived_abandoned"}', body)
+        self.assertIn('state.get("archived_job_status") not in {"gpu_failed", "finalize_failed", "qa_rejected", "gpu_running"}', body)
+        self.assertIn('if status not in {"COMPLETE", "ERROR", "CANCELLED"}:', body)
         self.assertIn('if prior_status == "archived_abandoned":', body)
         self.assertIn('Previously archived Kaggle status no longer matches its terminal record', body)
         self.assertNotIn('MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}', body)

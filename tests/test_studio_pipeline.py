@@ -90,6 +90,11 @@ class StudioPipelineTests(unittest.TestCase):
                 "comfyui_commit": "a" * 40,
                 "comfyui_gguf_commit": "b" * 40,
                 "model_revisions": {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40},
+                "model_sources": {
+                    "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+                    "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+                    "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+                },
                 "runtime_packages": {"torch": "2.7.0", "numpy": "2.1.0"},
                 "status": "complete",
             }
@@ -106,6 +111,11 @@ class StudioPipelineTests(unittest.TestCase):
                 changed_runtime['runtime_packages'] = {'torch': '2.8.0', 'numpy': '2.1.0'}
                 with self.assertRaisesRegex(RuntimeError, 'GPU runtime dependency drift detected'):
                     studio_pipeline.verify_or_lock_toolchain(changed_runtime, 'test-job')
+                changed_sources = dict(observed)
+                changed_sources['model_sources'] = dict(observed['model_sources'])
+                changed_sources['model_sources']['clip'] = {'repo_id': 'owner/other-clip', 'filename': 'text_encoders/model.safetensors'}
+                with self.assertRaisesRegex(RuntimeError, 'Model repository/file drift detected for clip'):
+                    studio_pipeline.verify_or_lock_toolchain(changed_sources, 'test-job')
             finally:
                 studio_pipeline.TOOLCHAIN_LOCK = old_path
 
@@ -116,6 +126,11 @@ class StudioPipelineTests(unittest.TestCase):
             "comfyui_commit": "a" * 40,
             "comfyui_gguf_commit": "b" * 40,
             "model_revisions": {"unet": "c" * 40, "clip": "text_encoders", "vae": "vae"},
+            "model_sources": {
+                "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+                "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+                "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+            },
         }
         with self.assertRaisesRegex(RuntimeError, "invalid clip model revision"):
             studio_pipeline.validated_toolchain_lock(lock)
@@ -126,10 +141,16 @@ class StudioPipelineTests(unittest.TestCase):
             "comfyui_commit": "a" * 40,
             "comfyui_gguf_commit": "b" * 40,
             "model_revisions": {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40},
+            "model_sources": {
+                "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+                "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+                "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+            },
             "unrelated": "ignored",
         }
         validated = studio_pipeline.validated_toolchain_lock(lock)
         self.assertEqual(validated["model_revisions"], lock["model_revisions"])
+        self.assertEqual(validated["model_sources"], lock["model_sources"])
         self.assertNotIn("unrelated", validated)
 
     def test_gpu_manifest_cannot_write_non_sha_model_revisions(self):
@@ -140,6 +161,11 @@ class StudioPipelineTests(unittest.TestCase):
                 "comfyui_commit": "a" * 40,
                 "comfyui_gguf_commit": "b" * 40,
                 "model_revisions": {"unet": "c" * 40, "clip": "text_encoders", "vae": "e" * 40},
+                "model_sources": {
+                    "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+                    "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+                    "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+                },
                 "runtime_packages": {},
                 "status": "complete",
             }
@@ -149,6 +175,90 @@ class StudioPipelineTests(unittest.TestCase):
                 self.assertFalse(studio_pipeline.TOOLCHAIN_LOCK.exists())
             finally:
                 studio_pipeline.TOOLCHAIN_LOCK = old_path
+
+    def test_retry_finalize_never_reuses_a_qa_rejected_render(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old_pending = studio_pipeline.PENDING
+            studio_pipeline.PENDING = Path(folder) / "pending_gpu_job.json"
+            try:
+                studio_pipeline.write_json(studio_pipeline.PENDING, {
+                    "status": "qa_rejected",
+                    "job_id": "rejected-render",
+                    "retry_finalization_count": 0,
+                })
+                with patch.object(studio_pipeline, "kaggle_status") as status, self.assertRaisesRegex(
+                    RuntimeError, "fresh plan"
+                ):
+                    studio_pipeline.retry_finalize()
+                status.assert_not_called()
+            finally:
+                studio_pipeline.PENDING = old_pending
+
+    def test_retry_finalize_blocks_if_any_nonvisual_qa_gate_failed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            out = root / "output" / "reel"
+            out.mkdir(parents=True)
+            (out / "qa_evidence.json").write_text(json.dumps({
+                "visual_qa": {"status": "not_completed", "critical_issue": False},
+                "motion_qa": {"status": "passed"},
+                "ocr_qa": {"status": "failed", "failed_beats": [2]},
+                "audio_qa": {"status": "likely_match"},
+                "technical_qa": {"status": "passed"},
+            }), encoding="utf-8")
+            old_root, old_pending = studio_pipeline.ROOT, studio_pipeline.PENDING
+            studio_pipeline.ROOT = root
+            studio_pipeline.PENDING = root / "pending_gpu_job.json"
+            try:
+                studio_pipeline.write_json(studio_pipeline.PENDING, {
+                    "status": "finalize_failed",
+                    "job_id": "ocr-failed",
+                    "finalize_error": "Rendered-frame visual QA did not complete",
+                    "retry_finalization_count": 0,
+                    "reels": [{"output_directory": "output/reel"}],
+                })
+                with patch.object(studio_pipeline, "kaggle_status") as status, self.assertRaisesRegex(
+                    RuntimeError, "Another QA gate failed"
+                ):
+                    studio_pipeline.retry_finalize()
+                status.assert_not_called()
+            finally:
+                studio_pipeline.ROOT, studio_pipeline.PENDING = old_root, old_pending
+
+    def test_retry_finalize_allows_exactly_one_transient_visual_qa_retry(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            out = root / "output" / "reel"
+            out.mkdir(parents=True)
+            (out / "qa_evidence.json").write_text(json.dumps({
+                "visual_qa": {"status": "not_completed", "critical_issue": False},
+                "motion_qa": {"status": "passed"},
+                "ocr_qa": {"status": "passed"},
+                "audio_qa": {"status": "likely_match"},
+                "technical_qa": {"status": "passed"},
+            }), encoding="utf-8")
+            old_root, old_pending = studio_pipeline.ROOT, studio_pipeline.PENDING
+            studio_pipeline.ROOT = root
+            studio_pipeline.PENDING = root / "pending_gpu_job.json"
+            try:
+                studio_pipeline.write_json(studio_pipeline.PENDING, {
+                    "status": "finalize_failed",
+                    "job_id": "visual-outage",
+                    "finalize_error": "Rendered-frame visual QA did not complete",
+                    "retry_finalization_count": 0,
+                    "kaggle_kernel_id": "owner/kernel",
+                    "reels": [{"output_directory": "output/reel"}],
+                })
+                with patch.object(studio_pipeline, "kaggle_status", return_value=("COMPLETE", "complete")), patch.object(
+                    studio_pipeline, "poll_and_finalize", return_value=0
+                ) as finalize:
+                    self.assertEqual(studio_pipeline.retry_finalize(), 0)
+                state = studio_pipeline.load_json(studio_pipeline.PENDING)
+                self.assertEqual(state["retry_finalization_count"], 1)
+                self.assertEqual(state["status"], "gpu_running")
+                finalize.assert_called_once()
+            finally:
+                studio_pipeline.ROOT, studio_pipeline.PENDING = old_root, old_pending
 
     def test_dispatch_ambiguity_resolution_requires_owner_marked_pending_state(self):
         old_pending = studio_pipeline.PENDING

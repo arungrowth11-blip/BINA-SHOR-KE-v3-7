@@ -33,6 +33,7 @@ jobs:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       BSK_OPENROUTER_FREE_ONLY: "true"
+      BSK_REQUIRE_OPENROUTER_KEY: "true"
       MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -74,6 +75,21 @@ jobs:
       - name: Run logic tests
         run: python -m unittest discover -s tests -v
 
+      - name: Pre-dispatch model and free-provider preflight
+        if: env.RUN_MODE == 'plan-one' || env.RUN_MODE == 'plan-week'
+        shell: bash
+        run: |
+          python scripts/studio_pipeline.py preflight-hf-models
+          python - <<'PY'
+          import os
+          for name in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "TELEGRAM_BOT_TOKEN"):
+              print(f"{name}: {'present' if os.getenv(name, '').strip() else 'missing'}")
+          if not os.getenv("OPENROUTER_API_KEY", "").strip():
+              raise SystemExit("OPENROUTER_API_KEY is required; no provider request or GPU dispatch was started.")
+          if os.getenv("BSK_OPENROUTER_FREE_ONLY", "").lower() != "true":
+              raise SystemExit("BSK_OPENROUTER_FREE_ONLY must be true.")
+          PY
+
       - name: Offline preflight — no network, API, or GPU use
         if: env.RUN_MODE == 'preflight'
         run: |
@@ -98,7 +114,7 @@ jobs:
             data/pending_gpu_job.json
             kaggle_kernel/studio_kaggle.py
             kaggle_kernel/kernel-metadata.json
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: ignore
 
       - name: Persist anti-repeat history and job state

@@ -26,6 +26,7 @@ import sys
 import time
 import wave
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -46,9 +47,23 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_TEXT_MODEL = os.getenv("GROQ_TEXT_MODEL", "openai/gpt-oss-120b").strip()
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
-# Hard-code the $0 free router; no environment override can select a paid model.
-OPENROUTER_FREE_MODEL = "openrouter/free"
+# Explicit allowlist: every selectable model ID must end in :free and have zero
+# prompt/completion pricing in the live OpenRouter model catalogue.
+OPENROUTER_FREE_MODEL_ALLOWLIST = (
+    "google/gemma-4-26b-a4b-it:free",
+    "google/gemma-4-31b-it:free",
+    "particle-ai/particle-1:free",
+)
+if any(not model_id.endswith(":free") for model_id in OPENROUTER_FREE_MODEL_ALLOWLIST):
+    raise RuntimeError("OpenRouter model allowlist contains a non-free model id.")
 OPENROUTER_FREE_ONLY = os.getenv("BSK_OPENROUTER_FREE_ONLY", "").strip().upper() in {"1", "TRUE", "YES"}
+OPENROUTER_MAX_CALLS_PER_PROCESS = 10
+_OPENROUTER_CALLS_THIS_PROCESS = 0
+_OPENROUTER_MODEL_CATALOG_CACHE: dict[str, dict[str, Any]] | None = None
+_OPENROUTER_MODEL_CATALOG_AT = 0.0
+_OPENROUTER_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
+_OPENROUTER_USAGE_EVENTS: list[dict[str, Any]] = []
+_LAST_VISUAL_PROVIDER_USED: str | None = None
 MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY", "").strip()
 MISTRAL_TEXT_MODEL = os.getenv("MISTRAL_TEXT_MODEL", "ministral-8b-latest").strip()
 # Mistral is excluded from production routing unless the owner explicitly attests
@@ -114,8 +129,50 @@ NARRATIVE_ENGINES = [
 ]
 
 
+def redact_sensitive_text(value: Any, limit: int = 1200) -> str:
+    """Remove API keys, bearer credentials and secret query parameters from persisted/logged errors."""
+    text_value = str(value or "")
+    text_value = re.sub(
+        r"(?i)([?&](?:key|api_key|token|access_token|secret|password)=)[^&\s]+",
+        r"\1[REDACTED]",
+        text_value,
+    )
+    text_value = re.sub(
+        r"(?i)(authorization\s*[:=]\s*bearer\s+)[A-Za-z0-9._~+/-]+",
+        r"\1[REDACTED]",
+        text_value,
+    )
+    for secret in (
+        GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY,
+        CF_API_TOKEN, TELEGRAM_BOT_TOKEN,
+    ):
+        if secret:
+            text_value = text_value.replace(secret, "[REDACTED]")
+    return text_value[:max(0, int(limit))]
+
+
+def sanitize_sensitive_data(value: Any) -> Any:
+    """Recursively redact secret-like fields and credential-bearing strings before state persistence."""
+    if isinstance(value, dict):
+        safe = {}
+        for key, item in value.items():
+            if re.search(r"(?i)(api[_-]?key|token|secret|password|authorization|credential)", str(key)):
+                safe[key] = "[REDACTED]"
+            else:
+                safe[key] = sanitize_sensitive_data(item)
+        return safe
+    if isinstance(value, list):
+        return [sanitize_sensitive_data(item) for item in value]
+    if isinstance(value, tuple):
+        return [sanitize_sensitive_data(item) for item in value]
+    if isinstance(value, str):
+        return redact_sensitive_text(value)
+    return value
+
+
 def log(message: str) -> None:
-    print(f"[{datetime.now(TZ).strftime('%Y-%m-%d %H:%M:%S %Z')}] {message}", flush=True)
+    safe_message = redact_sensitive_text(message, limit=3000)
+    print(f"[{datetime.now(TZ).strftime('%Y-%m-%d %H:%M:%S %Z')}] {safe_message}", flush=True)
 
 
 def require_env() -> None:
@@ -124,8 +181,13 @@ def require_env() -> None:
         "GEMINI_API_KEY": GEMINI_API_KEY,
         "TELEGRAM_BOT_TOKEN": TELEGRAM_BOT_TOKEN,
     }.items() if not value]
+    if os.getenv("BSK_REQUIRE_OPENROUTER_KEY", "").strip().upper() in {"1", "TRUE", "YES"}:
+        if not OPENROUTER_API_KEY:
+            missing.append("OPENROUTER_API_KEY")
+        if not OPENROUTER_FREE_ONLY:
+            missing.append("BSK_OPENROUTER_FREE_ONLY=true")
     if missing:
-        raise RuntimeError("Missing GitHub Actions secrets: " + ", ".join(missing))
+        raise RuntimeError("Missing or unsafe GitHub Actions configuration: " + ", ".join(missing))
 
 
 def load_history() -> dict[str, Any]:
@@ -241,47 +303,232 @@ def groq_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
 
 
 
-def openrouter_free_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
-    """OpenRouter's fixed $0 Free Models Router; never accepts a paid model override."""
-    if not OPENROUTER_FREE_ONLY:
-        raise RuntimeError("OpenRouter is disabled unless BSK_OPENROUTER_FREE_ONLY explicitly enables the fixed free router.")
-    if not OPENROUTER_API_KEY:
-        raise RuntimeError("OpenRouter Free Router is not configured (OPENROUTER_API_KEY is absent).")
-    payload = {
-        "model": OPENROUTER_FREE_MODEL,
-        "messages": [
-            {"role": "system", "content": system + "\nReturn valid JSON only; do not wrap it in Markdown."},
-            {"role": "user", "content": user_prompt},
-        ],
-        "temperature": temperature,
-        "max_tokens": 4096,
-        "response_format": {"type": "json_object"},
-        "stream": False,
-    }
-    response = requests.post(
-        "https://openrouter.ai/api/v1/chat/completions",
-        headers={
-            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://github.com/arungrowth11-blip/BINA-SHOR-KE-v3-7",
-            "X-Title": "BINA SHOR KE",
-        },
-        json=payload,
-        timeout=timeout,
-    )
+def _openrouter_catalog() -> dict[str, dict[str, Any]]:
+    """Fetch and briefly cache public model metadata; no request is sent until zero pricing is verified."""
+    global _OPENROUTER_MODEL_CATALOG_CACHE, _OPENROUTER_MODEL_CATALOG_AT
+    now = time.monotonic()
+    if _OPENROUTER_MODEL_CATALOG_CACHE is not None and now - _OPENROUTER_MODEL_CATALOG_AT < 600:
+        return _OPENROUTER_MODEL_CATALOG_CACHE
+    response = requests.get("https://openrouter.ai/api/v1/models", timeout=20)
     if response.status_code >= 400:
-        raise RuntimeError(f"OpenRouter Free Router HTTP {response.status_code}: {response.text[:300]}")
+        raise RuntimeError(f"OpenRouter model catalogue HTTP {response.status_code}: {redact_sensitive_text(response.text, 250)}")
     body = response.json()
-    choices = body.get("choices") or []
-    if not choices:
-        raise RuntimeError(f"OpenRouter Free Router returned no choices: {str(body)[:300]}")
-    choice = choices[0]
-    if choice.get("finish_reason") == "length":
-        raise RuntimeError("OpenRouter Free Router JSON response was truncated at the completion-token limit.")
-    content = (choice.get("message") or {}).get("content", "")
-    if not isinstance(content, str) or not content.strip():
-        raise RuntimeError("OpenRouter Free Router returned an empty message.")
-    return extract_json(content)
+    items = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(items, list):
+        raise RuntimeError("OpenRouter model catalogue returned an invalid data list.")
+    catalog = {
+        str(item.get("id", "")): item
+        for item in items
+        if isinstance(item, dict) and str(item.get("id", "")).strip()
+    }
+    _OPENROUTER_MODEL_CATALOG_CACHE = catalog
+    _OPENROUTER_MODEL_CATALOG_AT = now
+    return catalog
+
+
+def _zero_price(value: Any) -> bool:
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return False
+    return amount.is_finite() and amount == 0
+
+
+def _openrouter_model_has_zero_pricing(model: dict[str, Any]) -> bool:
+    pricing = model.get("pricing")
+    if not isinstance(pricing, dict) or not _zero_price(pricing.get("prompt")) or not _zero_price(pricing.get("completion")):
+        return False
+    for key, value in pricing.items():
+        if key == "overrides":
+            if not isinstance(value, list):
+                return False
+            for override in value:
+                if not isinstance(override, dict):
+                    return False
+                for override_key, override_value in override.items():
+                    if override_key in {"min_prompt_tokens", "max_prompt_tokens"}:
+                        continue
+                    if not _zero_price(override_value):
+                        return False
+        elif not _zero_price(value):
+            # Unknown future pricing fields are rejected, not silently ignored.
+            return False
+    return True
+
+
+def _openrouter_candidates(with_images: bool) -> list[str]:
+    catalog = _openrouter_catalog()
+    candidates = []
+    for model_id in OPENROUTER_FREE_MODEL_ALLOWLIST:
+        if not model_id.endswith(":free"):
+            continue
+        model = catalog.get(model_id)
+        if not isinstance(model, dict) or not _openrouter_model_has_zero_pricing(model):
+            continue
+        architecture = model.get("architecture") if isinstance(model.get("architecture"), dict) else {}
+        modalities = architecture.get("input_modalities") or []
+        if "text" not in modalities or (with_images and "image" not in modalities):
+            continue
+        if time.monotonic() < _OPENROUTER_MODEL_COOLDOWN_UNTIL.get(model_id, 0.0):
+            continue
+        candidates.append(model_id)
+    return candidates[:3]
+
+
+def _openrouter_verify_zero_cost(body: dict[str, Any], headers: Any) -> tuple[str, float, int, int]:
+    usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+    generation_id = str(body.get("id") or headers.get("x-openrouter-generation-id") or "").strip()
+    cost = usage.get("cost", usage.get("total_cost"))
+    if cost is None and generation_id:
+        generation = requests.get(
+            "https://openrouter.ai/api/v1/generation",
+            params={"id": generation_id},
+            headers={"Authorization": f"Bearer {OPENROUTER_API_KEY}"},
+            timeout=20,
+        )
+        if generation.status_code >= 400:
+            raise RuntimeError(f"OpenRouter generation usage HTTP {generation.status_code}: {redact_sensitive_text(generation.text, 250)}")
+        generation_body = generation.json()
+        generation_data = generation_body.get("data", generation_body) if isinstance(generation_body, dict) else {}
+        if isinstance(generation_data, dict):
+            cost = generation_data.get("total_cost", generation_data.get("cost"))
+    if cost is None:
+        raise RuntimeError("OpenRouter did not expose generation cost metadata; refusing to accept an unverifiable response.")
+    if not _zero_price(cost):
+        _PROVIDER_DISABLED_THIS_RUN.add("openrouter")
+        raise RuntimeError(f"OpenRouter returned a non-zero or invalid billed cost ({redact_sensitive_text(cost, 80)}); provider disabled for this run.")
+    prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
+    completion_tokens = int(usage.get("completion_tokens", 0) or 0)
+    return generation_id, 0.0, prompt_tokens, completion_tokens
+
+
+def _openrouter_chat_json(
+    system: str,
+    user_prompt: str,
+    temperature: float = 0.8,
+    timeout: int = 120,
+    image_paths: list[Path] | None = None,
+) -> dict[str, Any]:
+    global _OPENROUTER_CALLS_THIS_PROCESS
+    if not OPENROUTER_FREE_ONLY:
+        raise RuntimeError("OpenRouter is disabled unless BSK_OPENROUTER_FREE_ONLY explicitly enables the :free-only allowlist.")
+    if not OPENROUTER_API_KEY:
+        raise RuntimeError("OpenRouter free-only provider is not configured (OPENROUTER_API_KEY is absent).")
+    if _OPENROUTER_CALLS_THIS_PROCESS >= OPENROUTER_MAX_CALLS_PER_PROCESS:
+        raise RuntimeError(f"OpenRouter free-only per-process request cap reached ({OPENROUTER_MAX_CALLS_PER_PROCESS}).")
+    with_images = bool(image_paths)
+    candidates = _openrouter_candidates(with_images=with_images)
+    if not candidates:
+        raise RuntimeError("No allowlisted OpenRouter :free model is currently available with verified zero pricing and required input modalities.")
+    failures = []
+    for model_id in candidates:
+        user_content: Any = user_prompt
+        if image_paths:
+            user_content = [{"type": "text", "text": user_prompt}]
+            for image_path in image_paths:
+                raw = Path(image_path).read_bytes()
+                mime = "image/png" if Path(image_path).suffix.lower() == ".png" else "image/jpeg"
+                encoded = base64.b64encode(raw).decode("ascii")
+                user_content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}})
+        payload = {
+            "model": model_id,
+            "messages": [
+                {"role": "system", "content": system + "\nReturn valid JSON only; do not wrap it in Markdown."},
+                {"role": "user", "content": user_content},
+            ],
+            "temperature": temperature,
+            "max_tokens": 4096 if not with_images else 3072,
+            "response_format": {"type": "json_object"},
+            "stream": False,
+        }
+        try:
+            response = requests.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+                    "Content-Type": "application/json",
+                    "HTTP-Referer": "https://github.com/arungrowth11-blip/BINA-SHOR-KE-v3-7",
+                    "X-Title": "BINA SHOR KE",
+                },
+                json=payload,
+                timeout=timeout,
+            )
+            _OPENROUTER_CALLS_THIS_PROCESS += 1
+            if response.status_code >= 400:
+                message = f"OpenRouter model {model_id} HTTP {response.status_code}: {redact_sensitive_text(response.text, 250)}"
+                if response.status_code == 429:
+                    _OPENROUTER_MODEL_COOLDOWN_UNTIL[model_id] = time.monotonic() + 900
+                elif response.status_code >= 500:
+                    _OPENROUTER_MODEL_COOLDOWN_UNTIL[model_id] = time.monotonic() + 120
+                elif response.status_code in {400, 401, 402, 403, 404}:
+                    _PROVIDER_DISABLED_THIS_RUN.add("openrouter")
+                failures.append(message)
+                continue
+            body = response.json()
+            try:
+                generation_id, verified_cost, prompt_tokens, completion_tokens = _openrouter_verify_zero_cost(body, response.headers)
+            except Exception as cost_exc:
+                _PROVIDER_DISABLED_THIS_RUN.add("openrouter")
+                raise RuntimeError(
+                    "OpenRouter cost verification failed; provider disabled for this process: "
+                    + redact_sensitive_text(cost_exc, 300)
+                ) from cost_exc
+            choices = body.get("choices") or []
+            if not choices:
+                raise RuntimeError(f"OpenRouter model {model_id} returned no choices.")
+            choice = choices[0]
+            if choice.get("finish_reason") == "length":
+                raise RuntimeError(f"OpenRouter model {model_id} JSON response was truncated.")
+            content = (choice.get("message") or {}).get("content", "")
+            if not isinstance(content, str) or not content.strip():
+                raise RuntimeError(f"OpenRouter model {model_id} returned an empty message.")
+            event = {
+                "provider": "openrouter",
+                "requested_model": model_id,
+                "served_model": str(body.get("model", "")),
+                "generation_id": generation_id,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "verified_cost_usd": verified_cost,
+                "cost_verified_zero": True,
+                "image_input": with_images,
+            }
+            _OPENROUTER_USAGE_EVENTS.append(event)
+            log(
+                f"OPENROUTER_FREE_USAGE model={model_id} served={event['served_model'] or 'unreported'} "
+                f"prompt_tokens={prompt_tokens} completion_tokens={completion_tokens} cost_usd=0 "
+                f"cost_verified=true image_input={with_images}"
+            )
+            return extract_json(content)
+        except Exception as exc:
+            safe_error = redact_sensitive_text(exc, 350)
+            if any(marker in str(exc).lower() for marker in (
+                "non-zero or invalid billed cost", "did not expose generation cost", "cost verification failed"
+            )):
+                _PROVIDER_DISABLED_THIS_RUN.add("openrouter")
+                raise RuntimeError(safe_error) from exc
+            failures.append(f"{model_id}: {safe_error}")
+            if "http 429" in safe_error.lower():
+                _OPENROUTER_MODEL_COOLDOWN_UNTIL[model_id] = time.monotonic() + 900
+            elif any(code in safe_error.lower() for code in ("http 500", "http 502", "http 503", "http 504", "timeout", "connection")):
+                _OPENROUTER_MODEL_COOLDOWN_UNTIL[model_id] = time.monotonic() + 120
+    raise RuntimeError("OpenRouter free-only allowlist exhausted: " + " | ".join(failures[-3:]))
+
+
+def openrouter_free_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
+    """Use only explicitly allowlisted :free models whose live catalogue pricing is zero."""
+    return _openrouter_chat_json(system, user_prompt, temperature=temperature, timeout=timeout)
+
+
+def openrouter_free_json_with_images(
+    system: str, user_prompt: str, image_paths: list[Path], temperature: float = 0.2, timeout: int = 150
+) -> dict[str, Any]:
+    """Vision-capable :free-only OpenRouter fallback with the same zero-cost verification."""
+    if not image_paths:
+        raise RuntimeError("OpenRouter vision QA requires at least one rendered frame.")
+    return _openrouter_chat_json(
+        system, user_prompt, temperature=temperature, timeout=timeout, image_paths=image_paths
+    )
 
 
 def mistral_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
@@ -450,12 +697,12 @@ def text_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: 
                 _LAST_TEXT_PROVIDER_USED = name
                 return result
             except Exception as exc:
-                failures.append(f"{name}: {str(exc)[:350]}")
+                failures.append(f"{name}: {redact_sensitive_text(exc, 350)}")
                 retry_after = _provider_retry_after_seconds(exc)
                 if retry_after is not None and 0 <= retry_after <= MAX_SHORT_PROVIDER_RETRY_SECONDS:
                     short_retry_hints.append(retry_after)
                 _provider_failure_cooldown(name, exc)
-                log(f"Text provider {name} failed: {str(exc)[:240]}")
+                log(f"Text provider {name} failed: {redact_sensitive_text(exc, 240)}")
 
         # Retry only a provider that supplied a short, explicit reset hint. Never
         # wait through a daily quota window, and never substitute a paid provider.
@@ -1782,11 +2029,23 @@ def visual_qa(video_path: Path, reel_dir: Path, duration: float, segment_duratio
     if len(frame_paths) < 2:
         return {"status": "not_completed", "reason": "Could not extract enough frames for automated visual QA.", "human_review_required": True}
     try:
-        result = gemini_json_with_images(
-            "You are a strict visual qualification reviewer for a premium Hindi vertical Reel. Evaluate only the supplied rendered frames; do not infer unseen frames. Return JSON only.",
-            "These images are ordered samples from each beat of a 9:16 Hindi Reel. Inspect EVERY frame for malformed faces/hands, duplicated limbs, broken object geometry, narration mismatch, composition, subtitle glyph errors, clipping, contrast and UI-safe margins. Also score the requested visual brief: the target is a visibly stylized-realistic, volumetric 3D animated family-comedy film, NOT live-action photorealism, not a photo slideshow and not parallax. All four recurring characters must read unmistakably as adults; Sonu must look like a grown 31-year-old man, not a child or teenager. Check face identity, body proportions, hair and wardrobe continuity across the supplied scenes. Do not infer movement between frames or claim lip-sync from still frames. Return JSON exactly with scores 1-5 for all nine dimensions: {\"scores\":{\"text_legibility\":1,\"devanagari_rendering\":1,\"anatomy_integrity\":1,\"story_visual_match\":1,\"safe_composition\":1,\"visual_quality\":1,\"style_compliance\":1,\"adult_cast_compliance\":1,\"identity_continuity\":1},\"critical_issue\":false,\"notes\":[\"short note\"],\"confidence\":\"low|medium|high\"}. Missing score dimensions are not a pass. Set critical_issue=true for an obvious brief violation, childlike/minor appearance, major identity/wardrobe discontinuity, malformed anatomy, severe story mismatch, broken text or clipping.",
-            frame_paths,
-        )
+        global _LAST_VISUAL_PROVIDER_USED
+        visual_system = "You are a strict visual qualification reviewer for a premium Hindi vertical Reel. Evaluate only the supplied rendered frames; do not infer unseen frames. Return JSON only."
+        visual_prompt = """These images are ordered samples from each beat of a 9:16 Hindi Reel. Inspect EVERY frame for malformed faces/hands, duplicated limbs, broken object geometry, narration mismatch, composition, subtitle glyph errors, clipping, contrast and UI-safe margins. Also score the requested visual brief: the target is a visibly stylized-realistic, volumetric 3D animated family-comedy film, NOT live-action photorealism, not a photo slideshow and not parallax. All four recurring characters must read unmistakably as adults; Sonu must look like a grown 31-year-old man, not a child or teenager. Check face identity, body proportions, hair and wardrobe continuity across the supplied scenes. Do not infer movement between frames or claim lip-sync from still frames. Return JSON exactly with scores 1-5 for all nine dimensions: {"scores":{"text_legibility":1,"devanagari_rendering":1,"anatomy_integrity":1,"story_visual_match":1,"safe_composition":1,"visual_quality":1,"style_compliance":1,"adult_cast_compliance":1,"identity_continuity":1},"critical_issue":false,"notes":["short note"],"confidence":"low|medium|high"}. Missing score dimensions are not a pass. Set critical_issue=true for an obvious brief violation, childlike/minor appearance, major identity/wardrobe discontinuity, malformed anatomy, severe story mismatch, broken text or clipping."""
+        if GEMINI_API_KEY:
+            try:
+                result = gemini_json_with_images(visual_system, visual_prompt, frame_paths)
+                _LAST_VISUAL_PROVIDER_USED = "gemini"
+            except Exception as gemini_exc:
+                _provider_failure_cooldown("gemini", gemini_exc)
+                log("Gemini visual QA failed; attempting the zero-cost OpenRouter :free vision allowlist.")
+                result = openrouter_free_json_with_images(visual_system, visual_prompt, frame_paths)
+                _LAST_VISUAL_PROVIDER_USED = "openrouter"
+        else:
+            result = openrouter_free_json_with_images(visual_system, visual_prompt, frame_paths)
+            _LAST_VISUAL_PROVIDER_USED = "openrouter"
+        if isinstance(result, dict):
+            result["provider"] = _LAST_VISUAL_PROVIDER_USED
         if not isinstance(result, dict):
             return {"status": "not_completed", "reason": "Visual QA returned a non-object response.", "human_review_required": True}
         scores = result.get("scores", {}) if isinstance(result.get("scores"), dict) else {}
@@ -1811,8 +2070,9 @@ def visual_qa(video_path: Path, reel_dir: Path, duration: float, segment_duratio
         result["human_review_required"] = True
         return result
     except Exception as exc:
-        log(f"Visual QA did not complete; continuing with human review required: {exc}")
-        return {"status": "not_completed", "reason": str(exc)[:500], "human_review_required": True}
+        safe_reason = redact_sensitive_text(exc, 500)
+        log(f"Visual QA did not complete; strict delivery gate remains closed: {safe_reason}")
+        return {"status": "not_completed", "reason": safe_reason, "human_review_required": True}
 
 def enforce_visual_qa(review: dict[str, Any]) -> None:
     """Require a complete explicit visual pass; warnings and outages both block delivery."""
