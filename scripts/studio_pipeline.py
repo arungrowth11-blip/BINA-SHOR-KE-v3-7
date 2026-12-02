@@ -680,12 +680,29 @@ def verify_or_lock_toolchain(gpu_manifest: dict, job_id: str | None = None) -> d
         'model_sources': gpu_manifest.get('model_sources'),
         'runtime_packages': gpu_manifest.get('runtime_packages') if isinstance(gpu_manifest.get('runtime_packages'), dict) else {},
     }
+    existing = load_json(TOOLCHAIN_LOCK, {}) or {}
     if not re.fullmatch(r'[0-9a-f]{40}', observed['comfyui_commit']) or not re.fullmatch(r'[0-9a-f]{40}', observed['comfyui_gguf_commit']):
         raise RuntimeError('GPU manifest contains an invalid ComfyUI/GGUF source revision; expected immutable 40-character commit SHAs.')
     if not isinstance(observed['model_revisions'], dict) or not all(observed['model_revisions'].get(k) for k in ('unet', 'clip', 'vae')):
         raise RuntimeError('GPU manifest is missing one or more model revision SHAs; cannot establish a reproducible model lock.')
+    # Older completed Kaggle workers may omit model_sources from gpu_output_manifest.json.
+    # Backfill only from our preflight-verified immutable lock and only when every
+    # model SHA plus both ComfyUI source commits match exactly. Never infer or guess paths.
+    if not isinstance(observed['model_sources'], dict) and existing.get('status') == 'locked':
+        locked_revisions = existing.get('model_revisions') if isinstance(existing.get('model_revisions'), dict) else {}
+        locked_sources = existing.get('model_sources')
+        exact_source_identity = (
+            existing.get('comfyui_commit') == observed['comfyui_commit']
+            and existing.get('comfyui_gguf_commit') == observed['comfyui_gguf_commit']
+            and all(locked_revisions.get(k) == observed['model_revisions'].get(k) for k in ('unet', 'clip', 'vae'))
+            and isinstance(locked_sources, dict)
+            and all(isinstance(locked_sources.get(k), dict) for k in ('unet', 'clip', 'vae'))
+        )
+        if exact_source_identity:
+            observed['model_sources'] = locked_sources
+            log('Backfilled omitted legacy GPU manifest model_sources from the preflight-verified lock; all immutable revision/source commits match exactly.')
     if not isinstance(observed['model_sources'], dict):
-        raise RuntimeError('GPU manifest is missing explicit Hugging Face model repository/file mappings.')
+        raise RuntimeError('GPU manifest is missing explicit Hugging Face model repository/file mappings and no exact preflight-verified lock can safely backfill it.')
     for key in ('unet', 'clip', 'vae'):
         revision = str(observed['model_revisions'].get(key, '')).strip()
         if not re.fullmatch(r'[0-9a-f]{40}', revision):
@@ -699,7 +716,6 @@ def verify_or_lock_toolchain(gpu_manifest: dict, job_id: str | None = None) -> d
         if not filename or filename.startswith('/') or '..' in Path(filename).parts:
             raise RuntimeError(f'GPU manifest has an invalid repository-relative model filename for {key}.')
 
-    existing = load_json(TOOLCHAIN_LOCK, {}) or {}
     if existing.get('status') == 'locked':
         for key in ('comfyui_commit', 'comfyui_gguf_commit'):
             if existing.get(key) != observed[key]:
