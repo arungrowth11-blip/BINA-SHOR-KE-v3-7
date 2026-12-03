@@ -2128,11 +2128,14 @@ def visual_qa(video_path: Path, reel_dir: Path, duration: float, segment_duratio
         visual_system = "You are a strict visual qualification reviewer for a premium Hindi vertical Reel. Evaluate only the supplied rendered frames; do not infer unseen frames. Return JSON only."
         visual_prompt = """These images are ordered samples from each beat of a 9:16 Hindi Reel. Inspect EVERY frame for malformed faces/hands, duplicated limbs, broken object geometry, narration mismatch, composition, subtitle glyph errors, clipping, contrast and UI-safe margins. Also score the requested visual brief: the target is a visibly stylized-realistic, volumetric 3D animated family-comedy film, NOT live-action photorealism, not a photo slideshow and not parallax. All four recurring characters must read unmistakably as adults; Sonu must look like a grown 31-year-old man, not a child or teenager. Check face identity, body proportions, hair and wardrobe continuity across the supplied scenes. Do not infer movement between frames or claim lip-sync from still frames. Return JSON exactly with scores 1-5 for all nine dimensions: {"scores":{"text_legibility":1,"devanagari_rendering":1,"anatomy_integrity":1,"story_visual_match":1,"safe_composition":1,"visual_quality":1,"style_compliance":1,"adult_cast_compliance":1,"identity_continuity":1},"critical_issue":false,"notes":["short note"],"confidence":"low|medium|high"}. Missing score dimensions are not a pass. Set critical_issue=true for an obvious brief violation, childlike/minor appearance, major identity/wardrobe discontinuity, malformed anatomy, severe story mismatch, broken text or clipping."""
         visual_routes = []
-        if GEMINI_API_KEY:
+        if GEMINI_API_KEY and _provider_available("gemini"):
             visual_routes.append(("gemini", lambda: gemini_json_with_images(visual_system, visual_prompt, frame_paths)))
-        if OPENROUTER_API_KEY and OPENROUTER_FREE_ONLY:
+        if OPENROUTER_API_KEY and OPENROUTER_FREE_ONLY and _provider_available("openrouter"):
             visual_routes.append(("openrouter", lambda: openrouter_free_json_with_images(visual_system, visual_prompt, frame_paths)))
-        if CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN and CF_VISION_META_LICENSE_ACCEPTED:
+        if (
+            CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN
+            and CF_VISION_META_LICENSE_ACCEPTED and _provider_available("cloudflare")
+        ):
             visual_routes.append(("cloudflare", lambda: cloudflare_vision_json(visual_system, visual_prompt, frame_paths)))
 
         visual_failures = []
