@@ -13,6 +13,7 @@ import base64
 import csv
 import difflib
 import hashlib
+import io
 import json
 import math
 import os
@@ -73,6 +74,8 @@ CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "").strip()
 CF_API_TOKEN = os.getenv("CF_API_TOKEN", "").strip()
 CF_WORKERS_AI_ENABLED = os.getenv("CF_WORKERS_AI_FREE_ONLY", "").strip().upper() == "YES"
 CF_TEXT_MODEL = os.getenv("CF_TEXT_MODEL", "@cf/openai/gpt-oss-20b").strip()
+CF_VISION_MODEL = os.getenv("CF_VISION_MODEL", "@cf/meta/llama-3.2-11b-vision-instruct").strip()
+CF_VISION_META_LICENSE_ACCEPTED = os.getenv("CF_VISION_META_LICENSE_ACCEPTED", "").strip().upper() == "YES"
 PEXELS_API_KEY = os.getenv("PEXELS_API_KEY", "").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.8-flash")
@@ -595,6 +598,98 @@ def cloudflare_json(system: str, user_prompt: str, temperature: float = 0.8, tim
     content = (choices[0].get("message") or {}).get("content", "")
     if not isinstance(content, str) or not content.strip():
         raise RuntimeError("Cloudflare Workers AI returned an empty message.")
+    return extract_json(content)
+
+
+def cloudflare_vision_json(
+    system: str,
+    user_prompt: str,
+    image_paths: list[Path],
+    temperature: float = 0.1,
+    timeout: int = 150,
+) -> dict[str, Any]:
+    """Cloudflare Llama Vision fallback for a single ordered contact sheet.
+
+    Disabled until the owner opts into the free route and accepts Meta's
+    licence and acceptable-use policy for this model.
+    """
+    if not (CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN):
+        raise RuntimeError("Cloudflare Workers AI vision is disabled or incompletely configured.")
+    if not CF_VISION_META_LICENSE_ACCEPTED:
+        raise RuntimeError(
+            "Cloudflare Llama Vision is disabled until the owner accepts Meta's licence/AUP "
+            "and sets CF_VISION_META_LICENSE_ACCEPTED=YES."
+        )
+    if not image_paths:
+        raise RuntimeError("Cloudflare visual QA requires at least one rendered frame.")
+
+    # One image is accepted per model request. Preserve chronology in a compact
+    # four-column contact sheet, sampling at most 12 ordered QA frames.
+    selected = list(image_paths)
+    if len(selected) > 12:
+        indices = [round(i * (len(selected) - 1) / 11) for i in range(12)]
+        selected = [selected[i] for i in indices]
+
+    tile_w, tile_h = 256, 455
+    columns = min(4, len(selected))
+    rows = (len(selected) + columns - 1) // columns
+    sheet = Image.new("RGB", (columns * tile_w, rows * tile_h), (18, 18, 18))
+    for index, path in enumerate(selected):
+        with Image.open(path) as source:
+            frame = source.convert("RGB")
+            frame.thumbnail((tile_w, tile_h), Image.Resampling.LANCZOS)
+            x = (index % columns) * tile_w + (tile_w - frame.width) // 2
+            y = (index // columns) * tile_h + (tile_h - frame.height) // 2
+            sheet.paste(frame, (x, y))
+
+    encoded = io.BytesIO()
+    sheet.save(encoded, format="JPEG", quality=82, optimize=True)
+    image_data_url = "data:image/jpeg;base64," + base64.b64encode(encoded.getvalue()).decode("ascii")
+
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/"
+        f"{CF_VISION_MODEL}"
+    )
+    payload = {
+        "messages": [
+            {"role": "system", "content": system + "\nReturn valid JSON only; do not wrap it in Markdown."},
+            {"role": "user", "content": user_prompt + "\nThe attached contact sheet is ordered left-to-right, top-to-bottom."},
+        ],
+        "image": image_data_url,
+        "temperature": temperature,
+        "max_tokens": 1600,
+        "stream": False,
+    }
+    response = requests.post(
+        url,
+        headers={"Authorization": f"Bearer {CF_API_TOKEN}", "Content-Type": "application/json"},
+        json=payload,
+        timeout=timeout,
+    )
+    if response.status_code >= 400:
+        raise RuntimeError(
+            f"Cloudflare Workers AI vision HTTP {response.status_code}: "
+            f"{redact_sensitive_text(response.text, 350)}"
+        )
+    body = response.json()
+    if body.get("success") is False:
+        raise RuntimeError(
+            "Cloudflare Workers AI vision returned an API error: "
+            + redact_sensitive_text(str(body.get("errors") or body), 350)
+        )
+    result = body.get("result")
+    if isinstance(result, dict):
+        content = result.get("response") or result.get("content") or result.get("output")
+        if isinstance(content, dict) and isinstance(content.get("response"), str):
+            content = content["response"]
+        if not isinstance(content, str) and isinstance(result.get("scores"), dict):
+            return result
+    elif isinstance(result, str):
+        content = result
+    else:
+        content = body.get("response")
+    if not isinstance(content, str) or not content.strip():
+        raise RuntimeError("Cloudflare Workers AI vision returned an empty or unsupported response.")
     return extract_json(content)
 
 
@@ -2032,18 +2127,33 @@ def visual_qa(video_path: Path, reel_dir: Path, duration: float, segment_duratio
         global _LAST_VISUAL_PROVIDER_USED
         visual_system = "You are a strict visual qualification reviewer for a premium Hindi vertical Reel. Evaluate only the supplied rendered frames; do not infer unseen frames. Return JSON only."
         visual_prompt = """These images are ordered samples from each beat of a 9:16 Hindi Reel. Inspect EVERY frame for malformed faces/hands, duplicated limbs, broken object geometry, narration mismatch, composition, subtitle glyph errors, clipping, contrast and UI-safe margins. Also score the requested visual brief: the target is a visibly stylized-realistic, volumetric 3D animated family-comedy film, NOT live-action photorealism, not a photo slideshow and not parallax. All four recurring characters must read unmistakably as adults; Sonu must look like a grown 31-year-old man, not a child or teenager. Check face identity, body proportions, hair and wardrobe continuity across the supplied scenes. Do not infer movement between frames or claim lip-sync from still frames. Return JSON exactly with scores 1-5 for all nine dimensions: {"scores":{"text_legibility":1,"devanagari_rendering":1,"anatomy_integrity":1,"story_visual_match":1,"safe_composition":1,"visual_quality":1,"style_compliance":1,"adult_cast_compliance":1,"identity_continuity":1},"critical_issue":false,"notes":["short note"],"confidence":"low|medium|high"}. Missing score dimensions are not a pass. Set critical_issue=true for an obvious brief violation, childlike/minor appearance, major identity/wardrobe discontinuity, malformed anatomy, severe story mismatch, broken text or clipping."""
+        visual_routes = []
         if GEMINI_API_KEY:
+            visual_routes.append(("gemini", lambda: gemini_json_with_images(visual_system, visual_prompt, frame_paths)))
+        if OPENROUTER_API_KEY and OPENROUTER_FREE_ONLY:
+            visual_routes.append(("openrouter", lambda: openrouter_free_json_with_images(visual_system, visual_prompt, frame_paths)))
+        if CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN and CF_VISION_META_LICENSE_ACCEPTED:
+            visual_routes.append(("cloudflare", lambda: cloudflare_vision_json(visual_system, visual_prompt, frame_paths)))
+
+        visual_failures = []
+        result = None
+        for provider_name, provider_call in visual_routes:
             try:
-                result = gemini_json_with_images(visual_system, visual_prompt, frame_paths)
-                _LAST_VISUAL_PROVIDER_USED = "gemini"
-            except Exception as gemini_exc:
-                _provider_failure_cooldown("gemini", gemini_exc)
-                log("Gemini visual QA failed; attempting the zero-cost OpenRouter :free vision allowlist.")
-                result = openrouter_free_json_with_images(visual_system, visual_prompt, frame_paths)
-                _LAST_VISUAL_PROVIDER_USED = "openrouter"
-        else:
-            result = openrouter_free_json_with_images(visual_system, visual_prompt, frame_paths)
-            _LAST_VISUAL_PROVIDER_USED = "openrouter"
+                result = provider_call()
+                _LAST_VISUAL_PROVIDER_USED = provider_name
+                break
+            except Exception as provider_exc:
+                visual_failures.append(f"{provider_name}: {redact_sensitive_text(provider_exc, 300)}")
+                _provider_failure_cooldown(provider_name, provider_exc)
+                log(f"{provider_name} visual QA failed: {redact_sensitive_text(provider_exc, 240)}")
+
+        if result is None:
+            if not visual_routes:
+                raise RuntimeError(
+                    "No configured visual QA provider is available. Configure Gemini, OpenRouter :free, "
+                    "or Cloudflare Workers AI with the explicit Meta Vision licence/AUP opt-in."
+                )
+            raise RuntimeError("All configured visual QA providers failed. " + " | ".join(visual_failures[-3:]))
         if isinstance(result, dict):
             result["provider"] = _LAST_VISUAL_PROVIDER_USED
         if not isinstance(result, dict):
