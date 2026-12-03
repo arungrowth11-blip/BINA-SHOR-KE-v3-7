@@ -541,6 +541,15 @@ class FactoryLogicTests(unittest.TestCase):
                 },
                 {
                     "title": "बीस लड्डुओं का चोर",
+                    "theme": "छिपे हुए मज़ाक में परिवारिक भरोसा",
+                    "status": "qa_rejected_not_published",
+                    "qa_passed": False,
+                    "owner_approved": False,
+                    "job_id": "20261130_113340",
+                    "reel_id": "reel_01_113340",
+                },
+                {
+                    "title": "बीस लड्डुओं का चोर",
                     "theme": "एक पूर्व स्वीकृत और प्रकाशित कहानी।",
                     "status": "published",
                     "qa_passed": True,
@@ -558,6 +567,10 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertEqual(len(filtered["topics"]), 2)
         self.assertEqual(filtered["topics"][0]["title"], "सूखी छतरी")
         self.assertEqual(filtered["topics"][1]["status"], "published")
+        self.assertFalse(any(
+            item["title"] == "बीस लड्डुओं का चोर" and item["status"] == "qa_rejected_not_published"
+            for item in filtered["topics"]
+        ))
 
     def test_owner_locked_replan_allows_only_same_rejected_story_and_keeps_other_duplicate_guard(self):
         old_locked = {
