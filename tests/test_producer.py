@@ -24,9 +24,16 @@ class FactoryLogicTests(unittest.TestCase):
         # Tests that exercise OpenRouter must provide an explicit mock key.
         self._original_openrouter_api_key = producer.OPENROUTER_API_KEY
         producer.OPENROUTER_API_KEY = ""
+        # Production workflows may require the repository secret; this unit test
+        # intentionally exercises local optional-key behavior instead.
+        self._original_require_openrouter_key_env = os.environ.pop("BSK_REQUIRE_OPENROUTER_KEY", None)
 
     def tearDown(self):
         producer.OPENROUTER_API_KEY = self._original_openrouter_api_key
+        if self._original_require_openrouter_key_env is None:
+            os.environ.pop("BSK_REQUIRE_OPENROUTER_KEY", None)
+        else:
+            os.environ["BSK_REQUIRE_OPENROUTER_KEY"] = self._original_require_openrouter_key_env
 
     def sample_concept(self):
         voice = [
