@@ -568,20 +568,26 @@ def mistral_json(system: str, user_prompt: str, temperature: float = 0.8, timeou
     return extract_json(content)
 
 def cloudflare_json(system: str, user_prompt: str, temperature: float = 0.8, timeout: int = 120) -> dict[str, Any]:
-    """Optional Cloudflare Workers AI tertiary route; requires explicit free-plan opt-in."""
+    """Optional Cloudflare GPT-OSS Responses API route; requires explicit free-plan opt-in."""
     if not (CF_WORKERS_AI_ENABLED and CF_ACCOUNT_ID and CF_API_TOKEN):
         raise RuntimeError("Cloudflare Workers AI is disabled or incompletely configured.")
-    url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/v1/chat/completions"
+
+    # GPT-OSS has a dedicated Responses API. Use low reasoning overhead so the
+    # bounded output budget is spent on the JSON artifact, not an oversized
+    # hidden reasoning trace. Cloudflare documents this endpoint for GPT-OSS.
+    url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/v1/responses"
     payload = {
         "model": CF_TEXT_MODEL,
-        "messages": [
-            {"role": "system", "content": system + "\nReturn valid JSON only; do not wrap it in Markdown."},
+        "input": [
+            {
+                "role": "system",
+                "content": system + "\\nReturn valid JSON only; do not wrap it in Markdown.",
+            },
             {"role": "user", "content": user_prompt},
         ],
-        "temperature": temperature,
-        "max_tokens": 1800,
+        "reasoning": {"effort": "low"},
+        "max_output_tokens": 3072,
         "stream": False,
-        "options": {"rejectIfBusy": True},
     }
     response = requests.post(
         url,
@@ -590,14 +596,58 @@ def cloudflare_json(system: str, user_prompt: str, temperature: float = 0.8, tim
         timeout=timeout,
     )
     if response.status_code >= 400:
-        raise RuntimeError(f"Cloudflare Workers AI HTTP {response.status_code}: {response.text[:300]}")
+        raise RuntimeError(
+            f"Cloudflare Workers AI Responses HTTP {response.status_code}: "
+            f"{redact_sensitive_text(response.text, 300)}"
+        )
     body = response.json()
-    choices = body.get("choices") or []
-    if not choices:
-        raise RuntimeError(f"Cloudflare Workers AI returned no choices: {str(body)[:300]}")
-    content = (choices[0].get("message") or {}).get("content", "")
+    if not isinstance(body, dict):
+        raise RuntimeError("Cloudflare Workers AI Responses returned a non-object payload.")
+    if body.get("success") is False:
+        raise RuntimeError(
+            "Cloudflare Workers AI Responses API error: "
+            + redact_sensitive_text(str(body.get("errors") or body), 300)
+        )
+
+    status = body.get("status")
+    if status and status != "completed":
+        details = body.get("incomplete_details") or body.get("error") or {}
+        raise RuntimeError(
+            "Cloudflare Workers AI Responses did not complete "
+            f"(status={status}; details={redact_sensitive_text(str(details), 240)})."
+        )
+
+    content = body.get("output_text")
     if not isinstance(content, str) or not content.strip():
-        raise RuntimeError("Cloudflare Workers AI returned an empty message.")
+        text_parts: list[str] = []
+        for item in body.get("output") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") != "message" and item.get("role") != "assistant":
+                continue
+            message_content = item.get("content")
+            if isinstance(message_content, str) and message_content.strip():
+                text_parts.append(message_content)
+            elif isinstance(message_content, list):
+                for part in message_content:
+                    if not isinstance(part, dict):
+                        continue
+                    if part.get("type") in {"output_text", "text"}:
+                        value = part.get("text")
+                        if isinstance(value, str) and value.strip():
+                            text_parts.append(value)
+        content = "\\n".join(text_parts)
+
+    if not isinstance(content, str) or not content.strip():
+        output_types = [
+            item.get("type")
+            for item in (body.get("output") or [])
+            if isinstance(item, dict)
+        ]
+        raise RuntimeError(
+            "Cloudflare Workers AI Responses completed without usable text "
+            f"(status={status or 'unspecified'}; output_types={output_types})."
+        )
     return extract_json(content)
 
 
