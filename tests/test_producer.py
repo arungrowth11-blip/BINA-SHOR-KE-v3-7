@@ -125,6 +125,44 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertTrue(payload["options"]["rejectIfBusy"])
 
 
+    def test_cloudflare_vision_requires_explicit_meta_licence_acceptance(self):
+        with patch.object(producer, "CF_WORKERS_AI_ENABLED", True), \
+             patch.object(producer, "CF_ACCOUNT_ID", "account-id"), \
+             patch.object(producer, "CF_API_TOKEN", "cf-token"), \
+             patch.object(producer, "CF_VISION_META_LICENSE_ACCEPTED", False), \
+             patch.object(producer.requests, "post") as mocked:
+            with self.assertRaisesRegex(RuntimeError, "accepts Meta"):
+                producer.cloudflare_vision_json("system", "review", [Path("unused.jpg")])
+        mocked.assert_not_called()
+
+    def test_cloudflare_vision_uses_run_endpoint_and_encoded_contact_sheet(self):
+        from PIL import Image
+        review = {"scores": {
+            "text_legibility": 4, "devanagari_rendering": 4, "anatomy_integrity": 4,
+            "story_visual_match": 4, "safe_composition": 4, "visual_quality": 4,
+            "style_compliance": 4, "adult_cast_compliance": 4, "identity_continuity": 4,
+        }, "critical_issue": False, "notes": [], "confidence": "medium"}
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {"success": True, "result": {"response": json.dumps(review)}}
+        with tempfile.TemporaryDirectory() as folder:
+            frame = Path(folder) / "frame_1.jpg"
+            Image.new("RGB", (90, 160), (80, 120, 160)).save(frame)
+            with patch.object(producer, "CF_WORKERS_AI_ENABLED", True), \
+                 patch.object(producer, "CF_ACCOUNT_ID", "account-id"), \
+                 patch.object(producer, "CF_API_TOKEN", "cf-token"), \
+                 patch.object(producer, "CF_VISION_META_LICENSE_ACCEPTED", True), \
+                 patch.object(producer.requests, "post", return_value=response) as mocked:
+                result = producer.cloudflare_vision_json("system", "review all frames", [frame])
+        self.assertEqual(result["scores"]["style_compliance"], 4)
+        self.assertEqual(
+            mocked.call_args.args[0],
+            "https://api.cloudflare.com/client/v4/accounts/account-id/ai/run/@cf/meta/llama-3.2-11b-vision-instruct",
+        )
+        self.assertTrue(mocked.call_args.kwargs["json"]["image"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(len(mocked.call_args.kwargs["json"]["messages"]), 2)
+
+
     def test_gemini_retry_honours_retry_after_header(self):
         response = Mock()
         response.headers = {"Retry-After": "12"}
