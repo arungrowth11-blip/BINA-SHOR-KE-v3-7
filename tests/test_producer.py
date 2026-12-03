@@ -121,7 +121,7 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(mocked.call_args.args[0], "https://api.cloudflare.com/client/v4/accounts/account-id/ai/v1/chat/completions")
         payload = mocked.call_args.kwargs["json"]
-        self.assertEqual(payload["model"], "@cf/meta/llama-3.1-8b-instruct")
+        self.assertEqual(payload["model"], "@cf/openai/gpt-oss-20b")
         self.assertTrue(payload["options"]["rejectIfBusy"])
 
 
