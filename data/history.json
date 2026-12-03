@@ -71,7 +71,12 @@
       "generated_at": "2026-11-30T11:36:20+05:30",
       "planned_publish_at": "2026-12-01T13:07:00+05:30",
       "status": "qa_rejected_not_published",
-      "rejection_reason": "RuntimeError: Rendered-frame visual QA did not complete with an explicit pass; the Reel was not added to the publish kit. Preserve the GPU output and retry QA only once."
+      "rejection_reason": "RuntimeError: Rendered-frame visual QA did not complete with an explicit pass; the Reel was not added to the publish kit. Preserve the GPU output and retry QA only once.",
+      "qa_passed": false,
+      "owner_approved": false,
+      "job_id": "20261130_113340",
+      "reel_id": "reel_01_113340",
+      "qa_rejected_at_ist": "2026-12-02T20:36:20+05:30"
     }
   ],
   "asset_ids": [],
