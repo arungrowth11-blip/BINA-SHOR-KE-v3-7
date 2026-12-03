@@ -269,6 +269,8 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             reel_dir = Path(folder)
             with patch.object(producer, "GEMINI_API_KEY", "test-gemini-key"), patch.object(
+                producer, "OPENROUTER_API_KEY", "test-openrouter-key"
+            ), patch.object(producer, "OPENROUTER_FREE_ONLY", True), patch.object(
                 producer, "run_cmd", side_effect=fake_frame_extract
             ), patch.object(
                 producer, "gemini_json_with_images", side_effect=RuntimeError("Gemini HTTP 503")
@@ -280,6 +282,41 @@ class ProviderFallbackIntegrationTests(unittest.TestCase):
         self.assertEqual(result["status"], "reviewed")
         self.assertEqual(result["provider"], "openrouter")
         openrouter_vision.assert_called_once()
+
+    def test_visual_qa_uses_cloudflare_vision_after_gemini_and_openrouter_fail(self) -> None:
+        review = {
+            "scores": {
+                "text_legibility": 4, "devanagari_rendering": 4, "anatomy_integrity": 4,
+                "story_visual_match": 4, "safe_composition": 4, "visual_quality": 4,
+                "style_compliance": 4, "adult_cast_compliance": 4, "identity_continuity": 4,
+            },
+            "critical_issue": False,
+            "notes": ["Frames reviewed"],
+            "confidence": "medium",
+        }
+        def fake_frame_extract(command, timeout=60):
+            Path(command[-1]).write_bytes(b"frame-bytes" * 300)
+            return None
+
+        with tempfile.TemporaryDirectory() as folder:
+            reel_dir = Path(folder)
+            with patch.object(producer, "GEMINI_API_KEY", "test-gemini-key"), \
+                 patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), \
+                 patch.object(producer, "OPENROUTER_FREE_ONLY", True), \
+                 patch.object(producer, "CF_WORKERS_AI_ENABLED", True), \
+                 patch.object(producer, "CF_ACCOUNT_ID", "account-id"), \
+                 patch.object(producer, "CF_API_TOKEN", "cf-token"), \
+                 patch.object(producer, "CF_VISION_META_LICENSE_ACCEPTED", True), \
+                 patch.object(producer, "run_cmd", side_effect=fake_frame_extract), \
+                 patch.object(producer, "gemini_json_with_images", side_effect=RuntimeError("Gemini HTTP 503")), \
+                 patch.object(producer, "openrouter_free_json_with_images", side_effect=RuntimeError("OpenRouter HTTP 429")), \
+                 patch.object(producer, "cloudflare_vision_json", return_value=review) as cloudflare_vision:
+                result = producer.visual_qa(reel_dir / "reel.mp4", reel_dir, 18.0, [3.0] * 6)
+
+        self.assertEqual(result["status"], "reviewed")
+        self.assertEqual(result["provider"], "cloudflare")
+        cloudflare_vision.assert_called_once()
+
 
     def test_secret_redaction_removes_google_query_key_and_bearer_values(self) -> None:
         with patch.object(producer, "GEMINI_API_KEY", "sensitive-google-key-123"):
