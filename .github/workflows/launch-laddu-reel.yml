@@ -33,7 +33,7 @@ jobs:
       CF_WORKERS_AI_FREE_ONLY: ${{ secrets.CF_WORKERS_AI_FREE_ONLY }}
       BSK_TEXT_PROVIDER: gemini
       GROQ_TEXT_MODEL: openai/gpt-oss-120b
-      CF_TEXT_MODEL: "@cf/meta/llama-3.1-8b-instruct"
+      CF_TEXT_MODEL: "@cf/openai/gpt-oss-20b"
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
