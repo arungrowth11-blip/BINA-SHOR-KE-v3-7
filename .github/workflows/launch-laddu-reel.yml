@@ -31,9 +31,11 @@ jobs:
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_WORKERS_AI_FREE_ONLY: ${{ secrets.CF_WORKERS_AI_FREE_ONLY }}
+      CF_VISION_META_LICENSE_ACCEPTED: ${{ secrets.CF_VISION_META_LICENSE_ACCEPTED }}
       BSK_TEXT_PROVIDER: gemini
       GROQ_TEXT_MODEL: openai/gpt-oss-120b
       CF_TEXT_MODEL: "@cf/openai/gpt-oss-20b"
+      CF_VISION_MODEL: "@cf/meta/llama-3.2-11b-vision-instruct"
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
