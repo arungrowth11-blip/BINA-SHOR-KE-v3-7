@@ -112,17 +112,56 @@ class FactoryLogicTests(unittest.TestCase):
                 producer.cloudflare_json("system", "prompt")
         mocked.assert_not_called()
 
-    def test_cloudflare_opt_in_route_uses_workers_ai_openai_compat_endpoint(self):
+    def test_cloudflare_opt_in_route_uses_gpt_oss_responses_api_and_output_text(self):
         response = Mock()
         response.status_code = 200
-        response.json.return_value = {"choices": [{"message": {"content": '{"ok": true}'}}]}
+        response.json.return_value = {"status": "completed", "output_text": '{"ok": true}', "output": []}
         with patch.object(producer, "CF_WORKERS_AI_ENABLED", True), patch.object(producer, "CF_ACCOUNT_ID", "account-id"), patch.object(producer, "CF_API_TOKEN", "cf-token"), patch.object(producer.requests, "post", return_value=response) as mocked:
             result = producer.cloudflare_json("system", "make json")
         self.assertTrue(result["ok"])
-        self.assertEqual(mocked.call_args.args[0], "https://api.cloudflare.com/client/v4/accounts/account-id/ai/v1/chat/completions")
+        self.assertEqual(mocked.call_args.args[0], "https://api.cloudflare.com/client/v4/accounts/account-id/ai/v1/responses")
         payload = mocked.call_args.kwargs["json"]
         self.assertEqual(payload["model"], "@cf/openai/gpt-oss-20b")
-        self.assertTrue(payload["options"]["rejectIfBusy"])
+        self.assertEqual(payload["reasoning"], {"effort": "low"})
+        self.assertEqual(payload["max_output_tokens"], 3072)
+        self.assertEqual(payload["input"][0]["role"], "system")
+        self.assertFalse(payload["stream"])
+
+
+    def test_cloudflare_responses_api_extracts_nested_assistant_output_text(self):
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "status": "completed",
+            "output": [
+                {"type": "reasoning", "summary": []},
+                {"type": "message", "role": "assistant", "content": [
+                    {"type": "output_text", "text": '{"ok": true}'}
+                ]},
+            ],
+        }
+        with patch.object(producer, "CF_WORKERS_AI_ENABLED", True), \
+             patch.object(producer, "CF_ACCOUNT_ID", "account-id"), \
+             patch.object(producer, "CF_API_TOKEN", "cf-token"), \
+             patch.object(producer.requests, "post", return_value=response):
+            result = producer.cloudflare_json("system", "make json")
+        self.assertTrue(result["ok"])
+
+
+    def test_cloudflare_responses_api_rejects_incomplete_output_with_diagnostic(self):
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "status": "incomplete",
+            "incomplete_details": {"reason": "max_output_tokens"},
+            "output": [{"type": "reasoning"}],
+        }
+        with patch.object(producer, "CF_WORKERS_AI_ENABLED", True), \
+             patch.object(producer, "CF_ACCOUNT_ID", "account-id"), \
+             patch.object(producer, "CF_API_TOKEN", "cf-token"), \
+             patch.object(producer.requests, "post", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "did not complete.*max_output_tokens"):
+                producer.cloudflare_json("system", "make json")
 
 
     def test_cloudflare_vision_requires_explicit_meta_licence_acceptance(self):
