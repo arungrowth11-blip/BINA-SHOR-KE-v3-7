@@ -20,6 +20,20 @@ class FactoryLogicTests(unittest.TestCase):
         producer._PROVIDER_COOLDOWN_UNTIL.clear()
         producer._PROVIDER_DISABLED_THIS_RUN.clear()
         producer._LAST_TEXT_PROVIDER_USED = None
+        # Never let unit tests use the real repository OpenRouter secret.
+        # Tests that exercise OpenRouter must provide an explicit mock key.
+        self._original_openrouter_api_key = producer.OPENROUTER_API_KEY
+        producer.OPENROUTER_API_KEY = ""
+        # Production workflows may require the repository secret; this unit test
+        # intentionally exercises local optional-key behavior instead.
+        self._original_require_openrouter_key_env = os.environ.pop("BSK_REQUIRE_OPENROUTER_KEY", None)
+
+    def tearDown(self):
+        producer.OPENROUTER_API_KEY = self._original_openrouter_api_key
+        if self._original_require_openrouter_key_env is None:
+            os.environ.pop("BSK_REQUIRE_OPENROUTER_KEY", None)
+        else:
+            os.environ["BSK_REQUIRE_OPENROUTER_KEY"] = self._original_require_openrouter_key_env
 
     def sample_concept(self):
         voice = [
@@ -70,18 +84,27 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertEqual(mocked.call_args.args[0], "https://api.groq.com/openai/v1/chat/completions")
         self.assertEqual(mocked.call_args.kwargs["headers"]["Authorization"], "Bearer test-key")
         self.assertEqual(mocked.call_args.kwargs["json"]["model"], producer.GROQ_TEXT_MODEL)
-        self.assertEqual(mocked.call_args.kwargs["json"]["max_completion_tokens"], 2600)
+        self.assertEqual(mocked.call_args.kwargs["json"]["max_completion_tokens"], 4096)
+        self.assertEqual(mocked.call_args.kwargs["json"]["response_format"], {"type": "json_object"})
 
     def test_mistral_free_mode_uses_chat_completions_endpoint(self):
         response = Mock()
         response.status_code = 200
         response.json.return_value = {"choices": [{"message": {"content": '{"ok": true}'}}]}
-        with patch.object(producer, "MISTRAL_API_KEY", "test-mistral-key"), patch.object(producer.requests, "post", return_value=response) as mocked:
+        with patch.object(producer, "MISTRAL_API_KEY", "test-mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", True), patch.object(producer.requests, "post", return_value=response) as mocked:
             result = producer.mistral_json("system", "make json")
         self.assertTrue(result["ok"])
         self.assertEqual(mocked.call_args.args[0], "https://api.mistral.ai/v1/chat/completions")
         self.assertEqual(mocked.call_args.kwargs["headers"]["Authorization"], "Bearer test-mistral-key")
         self.assertEqual(mocked.call_args.kwargs["json"]["model"], "ministral-8b-latest")
+
+    def test_mistral_requires_explicit_free_only_attestation(self):
+        with patch.object(producer, "MISTRAL_API_KEY", "test-mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", False), patch.object(producer.requests, "post") as mocked:
+            with self.assertRaisesRegex(RuntimeError, "disabled unless BSK_MISTRAL_FREE_ONLY"):
+                producer.mistral_json("system", "make json")
+        mocked.assert_not_called()
+        with patch.object(producer, "MISTRAL_API_KEY", "test-mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", False):
+            self.assertNotIn("mistral", [name for name, _ in producer._text_provider_order()])
 
     def test_cloudflare_is_disabled_without_explicit_free_only_flag(self):
         with patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "CF_ACCOUNT_ID", "account"), patch.object(producer, "CF_API_TOKEN", "token"), patch.object(producer.requests, "post") as mocked:
@@ -89,17 +112,94 @@ class FactoryLogicTests(unittest.TestCase):
                 producer.cloudflare_json("system", "prompt")
         mocked.assert_not_called()
 
-    def test_cloudflare_opt_in_route_uses_workers_ai_openai_compat_endpoint(self):
+    def test_cloudflare_opt_in_route_uses_gpt_oss_responses_api_and_output_text(self):
         response = Mock()
         response.status_code = 200
-        response.json.return_value = {"choices": [{"message": {"content": '{"ok": true}'}}]}
+        response.json.return_value = {"status": "completed", "output_text": '{"ok": true}', "output": []}
         with patch.object(producer, "CF_WORKERS_AI_ENABLED", True), patch.object(producer, "CF_ACCOUNT_ID", "account-id"), patch.object(producer, "CF_API_TOKEN", "cf-token"), patch.object(producer.requests, "post", return_value=response) as mocked:
             result = producer.cloudflare_json("system", "make json")
         self.assertTrue(result["ok"])
-        self.assertEqual(mocked.call_args.args[0], "https://api.cloudflare.com/client/v4/accounts/account-id/ai/v1/chat/completions")
+        self.assertEqual(mocked.call_args.args[0], "https://api.cloudflare.com/client/v4/accounts/account-id/ai/v1/responses")
         payload = mocked.call_args.kwargs["json"]
-        self.assertEqual(payload["model"], "@cf/meta/llama-3.1-8b-instruct")
-        self.assertTrue(payload["options"]["rejectIfBusy"])
+        self.assertEqual(payload["model"], "@cf/openai/gpt-oss-20b")
+        self.assertEqual(payload["reasoning"], {"effort": "low"})
+        self.assertEqual(payload["max_output_tokens"], 3072)
+        self.assertEqual(payload["input"][0]["role"], "system")
+        self.assertFalse(payload["stream"])
+
+
+    def test_cloudflare_responses_api_extracts_nested_assistant_output_text(self):
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "status": "completed",
+            "output": [
+                {"type": "reasoning", "summary": []},
+                {"type": "message", "role": "assistant", "content": [
+                    {"type": "output_text", "text": '{"ok": true}'}
+                ]},
+            ],
+        }
+        with patch.object(producer, "CF_WORKERS_AI_ENABLED", True), \
+             patch.object(producer, "CF_ACCOUNT_ID", "account-id"), \
+             patch.object(producer, "CF_API_TOKEN", "cf-token"), \
+             patch.object(producer.requests, "post", return_value=response):
+            result = producer.cloudflare_json("system", "make json")
+        self.assertTrue(result["ok"])
+
+
+    def test_cloudflare_responses_api_rejects_incomplete_output_with_diagnostic(self):
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "status": "incomplete",
+            "incomplete_details": {"reason": "max_output_tokens"},
+            "output": [{"type": "reasoning"}],
+        }
+        with patch.object(producer, "CF_WORKERS_AI_ENABLED", True), \
+             patch.object(producer, "CF_ACCOUNT_ID", "account-id"), \
+             patch.object(producer, "CF_API_TOKEN", "cf-token"), \
+             patch.object(producer.requests, "post", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "did not complete.*max_output_tokens"):
+                producer.cloudflare_json("system", "make json")
+
+
+    def test_cloudflare_vision_requires_explicit_meta_licence_acceptance(self):
+        with patch.object(producer, "CF_WORKERS_AI_ENABLED", True), \
+             patch.object(producer, "CF_ACCOUNT_ID", "account-id"), \
+             patch.object(producer, "CF_API_TOKEN", "cf-token"), \
+             patch.object(producer, "CF_VISION_META_LICENSE_ACCEPTED", False), \
+             patch.object(producer.requests, "post") as mocked:
+            with self.assertRaisesRegex(RuntimeError, "accepts Meta"):
+                producer.cloudflare_vision_json("system", "review", [Path("unused.jpg")])
+        mocked.assert_not_called()
+
+    def test_cloudflare_vision_uses_run_endpoint_and_encoded_contact_sheet(self):
+        from PIL import Image
+        review = {"scores": {
+            "text_legibility": 4, "devanagari_rendering": 4, "anatomy_integrity": 4,
+            "story_visual_match": 4, "safe_composition": 4, "visual_quality": 4,
+            "style_compliance": 4, "adult_cast_compliance": 4, "identity_continuity": 4,
+        }, "critical_issue": False, "notes": [], "confidence": "medium"}
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {"success": True, "result": {"response": json.dumps(review)}}
+        with tempfile.TemporaryDirectory() as folder:
+            frame = Path(folder) / "frame_1.jpg"
+            Image.new("RGB", (90, 160), (80, 120, 160)).save(frame)
+            with patch.object(producer, "CF_WORKERS_AI_ENABLED", True), \
+                 patch.object(producer, "CF_ACCOUNT_ID", "account-id"), \
+                 patch.object(producer, "CF_API_TOKEN", "cf-token"), \
+                 patch.object(producer, "CF_VISION_META_LICENSE_ACCEPTED", True), \
+                 patch.object(producer.requests, "post", return_value=response) as mocked:
+                result = producer.cloudflare_vision_json("system", "review all frames", [frame])
+        self.assertEqual(result["scores"]["style_compliance"], 4)
+        self.assertEqual(
+            mocked.call_args.args[0],
+            "https://api.cloudflare.com/client/v4/accounts/account-id/ai/run/@cf/meta/llama-3.2-11b-vision-instruct",
+        )
+        self.assertTrue(mocked.call_args.kwargs["json"]["image"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(len(mocked.call_args.kwargs["json"]["messages"]), 2)
 
 
     def test_gemini_retry_honours_retry_after_header(self):
@@ -111,6 +211,137 @@ class FactoryLogicTests(unittest.TestCase):
             result = producer.gemini_json("system", "prompt")
         self.assertTrue(result["ok"])
         sleep.assert_called_once_with(12)
+
+    def test_provider_cooldown_honours_groq_retry_after_text(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 1.4775s.")
+        with patch.object(producer.time, "monotonic", return_value=100.0):
+            self.assertAlmostEqual(producer._provider_retry_after_seconds(error), 1.4775)
+            producer._provider_failure_cooldown("groq", error)
+        self.assertAlmostEqual(producer._PROVIDER_COOLDOWN_UNTIL["groq"], 101.9775)
+
+    def test_independent_review_retries_after_short_groq_rate_limit_hint(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 1.4775s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "groq_json", side_effect=[error, {"critic": "groq"}]) as groq,
+            patch.object(producer.time, "monotonic", side_effect=[100.0, 100.0, 102.0]),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.independent_review_json("system", "prompt")
+        self.assertEqual(result["critic"], "groq")
+        self.assertEqual(groq.call_count, 2)
+        sleep.assert_called_once()
+        self.assertAlmostEqual(sleep.call_args.args[0], 1.9775)
+
+    def test_independent_review_does_not_wait_for_long_quota_reset(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 120s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "groq_json", side_effect=error) as groq,
+            patch.object(producer.time, "monotonic", side_effect=[100.0, 100.0]),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "No configured free provider"):
+                producer.independent_review_json("system", "prompt")
+        groq.assert_called_once()
+        sleep.assert_not_called()
+
+    def test_text_router_retries_after_short_groq_rate_limit_hint(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 5.2725s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "groq_json", side_effect=[error, {"writer": "groq"}]) as groq,
+            patch.object(producer, "_provider_failure_cooldown") as cooldown,
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.text_json("system", "prompt")
+        self.assertEqual(result, {"writer": "groq"})
+        self.assertEqual(groq.call_count, 2)
+        cooldown.assert_called_once()
+        self.assertAlmostEqual(sleep.call_args.args[0], 5.7725)
+
+    def test_independent_review_retries_after_31_second_groq_rate_limit_hint(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 31.229999999s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "groq_json", side_effect=[error, {"critic": "groq"}]) as groq,
+            patch.object(producer, "_provider_failure_cooldown"),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.independent_review_json("system", "prompt")
+        self.assertEqual(result["critic"], "groq")
+        self.assertEqual(groq.call_count, 2)
+        self.assertAlmostEqual(sleep.call_args.args[0], 31.729999999)
+
+    def test_text_router_retries_after_31_second_groq_rate_limit_hint(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 31.229999999s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "groq_json", side_effect=[error, {"writer": "groq"}]) as groq,
+            patch.object(producer, "_provider_failure_cooldown"),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.text_json("system", "prompt")
+        self.assertEqual(result["writer"], "groq")
+        self.assertEqual(groq.call_count, 2)
+        self.assertAlmostEqual(sleep.call_args.args[0], 31.729999999)
+
+    def test_text_router_recovers_after_three_bounded_tpm_resets(self):
+        errors = [
+            RuntimeError("Groq HTTP 429: Please try again in 4.3s."),
+            RuntimeError("Groq HTTP 429: Please try again in 25.7s."),
+            RuntimeError("Groq HTTP 429: Please try again in 31.229999999s."),
+        ]
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "OPENROUTER_API_KEY", ""),
+            patch.object(producer, "groq_json", side_effect=errors + [{"writer": "groq"}]) as groq,
+            patch.object(producer, "_provider_failure_cooldown"),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            result = producer.text_json("system", "prompt")
+        self.assertEqual(result["writer"], "groq")
+        self.assertEqual(groq.call_count, 4)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [4.8, 26.2, 31.729999999])
+
+    def test_text_router_does_not_wait_for_long_quota_reset(self):
+        error = RuntimeError("Groq HTTP 429: Please try again in 120s.")
+        with (
+            patch.object(producer, "GEMINI_API_KEY", ""),
+            patch.object(producer, "GROQ_API_KEY", "groq-key"),
+            patch.object(producer, "MISTRAL_API_KEY", ""),
+            patch.object(producer, "CF_WORKERS_AI_ENABLED", False),
+            patch.object(producer, "groq_json", side_effect=error) as groq,
+            patch.object(producer, "_provider_failure_cooldown"),
+            patch.object(producer.time, "sleep") as sleep,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "All configured free text providers failed"):
+                producer.text_json("system", "prompt")
+        groq.assert_called_once()
+        sleep.assert_not_called()
 
     def test_second_draft_prompt_includes_previous_structural_feedback(self):
         concept = self.sample_concept()
@@ -145,10 +376,16 @@ class FactoryLogicTests(unittest.TestCase):
         groq.assert_called_once()
 
     def test_text_router_falls_back_to_mistral_after_groq_failure(self):
-        with patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "MISTRAL_API_KEY", "mistral-key"), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "gemini_json", side_effect=RuntimeError("429 quota")), patch.object(producer, "groq_json", side_effect=RuntimeError("429 rate limit")), patch.object(producer, "mistral_json", return_value={"writer": "mistral"}) as mistral:
+        with patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "MISTRAL_API_KEY", "mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", True), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "gemini_json", side_effect=RuntimeError("429 quota")), patch.object(producer, "groq_json", side_effect=RuntimeError("429 rate limit")), patch.object(producer, "mistral_json", return_value={"writer": "mistral"}) as mistral:
             result = producer.text_json("system", "prompt")
         self.assertEqual(result["writer"], "mistral")
         mistral.assert_called_once()
+
+    def test_text_router_never_calls_unattested_mistral_key(self):
+        with patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "MISTRAL_API_KEY", "mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", False), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "gemini_json", side_effect=RuntimeError("timeout")), patch.object(producer, "groq_json", side_effect=RuntimeError("429 rate limit")), patch.object(producer, "mistral_json") as mistral:
+            with self.assertRaisesRegex(RuntimeError, "All configured free text providers failed"):
+                producer.text_json("system", "prompt")
+        mistral.assert_not_called()
 
     def test_independent_review_prefers_groq_before_gemini(self):
         with patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "groq_json", return_value={"critic": "groq"}) as groq, patch.object(producer, "gemini_json") as gemini:
@@ -158,7 +395,7 @@ class FactoryLogicTests(unittest.TestCase):
         gemini.assert_not_called()
 
     def test_independent_review_avoids_the_provider_that_wrote_the_draft(self):
-        with patch.object(producer, "_LAST_TEXT_PROVIDER_USED", "groq"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "MISTRAL_API_KEY", "mistral-key"), patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "mistral_json", return_value={"critic": "mistral"}) as mistral, patch.object(producer, "groq_json") as groq:
+        with patch.object(producer, "_LAST_TEXT_PROVIDER_USED", "groq"), patch.object(producer, "GROQ_API_KEY", "groq-key"), patch.object(producer, "MISTRAL_API_KEY", "mistral-key"), patch.object(producer, "MISTRAL_FREE_ONLY", True), patch.object(producer, "GEMINI_API_KEY", "gemini-key"), patch.object(producer, "CF_WORKERS_AI_ENABLED", False), patch.object(producer, "mistral_json", return_value={"critic": "mistral"}) as mistral, patch.object(producer, "groq_json") as groq:
             result = producer.independent_review_json("system", "prompt")
         self.assertEqual(result["critic"], "mistral")
         mistral.assert_called_once()
@@ -167,6 +404,16 @@ class FactoryLogicTests(unittest.TestCase):
     def test_concept_validation_passes_sample_with_distinct_overlays(self):
         concept = self.sample_concept()
         producer.validate_concept_shape(concept)
+
+    def test_locked_laddu_story_repairs_repeated_overlay_without_skipping_editorial(self):
+        concept = self.sample_concept()
+        concept["title"] = "बीस लड्डुओं का चोर"
+        concept["beats"][5]["overlay_text"] = concept["beats"][5]["voiceover"]
+        with patch.object(producer, "text_json") as mocked:
+            repaired = producer.repair_concept_structure(concept)
+        self.assertEqual(repaired["beats"][5]["overlay_text"], "मिठाई की ऑडिट")
+        producer.validate_concept_shape(repaired)
+        mocked.assert_not_called()
 
     def test_structural_repair_normalizes_unknown_overlay_without_extra_ai_call(self):
         concept = self.sample_concept()
@@ -206,6 +453,60 @@ class FactoryLogicTests(unittest.TestCase):
         self.assertTrue(producer.human_detail_is_too_similar("A half filled notebook left open beside a cooling cup of tea", history))
         self.assertFalse(producer.human_detail_is_too_similar("A bus conductor folds the same torn ticket twice", history))
 
+    def test_repair_concept_structure_derives_missing_screen_text_from_exact_narration(self):
+        concept = self.sample_concept()
+        expected = concept["beats"][0]["voiceover"]
+        concept["beats"][0].pop("screen_text")
+        repaired = producer.repair_concept_structure(concept)
+        self.assertEqual(repaired["beats"][0]["screen_text"], expected)
+        producer.validate_concept_shape(repaired)
+
+    def test_structural_repair_expands_short_3d_video_prompt_without_ai_call(self):
+        concept = self.sample_concept()
+        short_prompt = "Stylized 3D shot of Kamla placing twenty laddus into a steel tin in a warm Indian kitchen."
+        concept["beats"][0]["video_prompt"] = short_prompt
+        with patch.dict(os.environ, {
+            "BSK_VISUAL_STYLE": "fully volumetric stylized-realistic 3D animated family-comedy film",
+        }), patch.object(producer, "text_json") as mocked:
+            repaired = producer.repair_concept_structure(concept)
+        prompt = repaired["beats"][0]["video_prompt"]
+        self.assertTrue(prompt.startswith(short_prompt))
+        self.assertGreaterEqual(len(prompt.split()), 55)
+        self.assertLessEqual(len(prompt.split()), 180)
+        self.assertLessEqual(len(prompt), 1600)
+        self.assertIn("fully volumetric stylized-realistic 3D CG characters", prompt)
+        producer.validate_concept_shape(repaired)
+        mocked.assert_not_called()
+
+    def test_revise_concept_prompt_requires_screen_text_and_preserves_owner_3d_style(self):
+        concept = self.sample_concept()
+        concept["pillar"] = "micro_story"
+        concept["series_name"] = producer.SERIES_BY_PILLAR["micro_story"]
+        style = "visibly computer-animated volumetric 3D family-comedy feature film"
+        captured = {}
+        def fake_text_json(system, prompt, temperature=0.7):
+            captured["system"] = system
+            captured["prompt"] = prompt
+            return concept.copy()
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Keep the same six-beat Laddu mystery.",
+            "BSK_VISUAL_STYLE": style,
+        }), patch.object(producer, "text_json", side_effect=fake_text_json):
+            revised = producer.revise_concept(
+                concept,
+                {"revision_notes": ["Increase originality without changing the six-beat story."]},
+                {"topics": []},
+                producer.datetime.now(producer.TZ),
+            )
+        self.assertIn("screen_text", captured["prompt"])
+        self.assertIn("must never be omitted", captured["prompt"])
+        self.assertIn("100–160 English words", captured["prompt"])
+        self.assertIn("hard validator bounds: 55–180 words", captured["prompt"])
+        self.assertIn(style, captured["prompt"])
+        self.assertIn("do not turn it into live-action photography", captured["prompt"])
+        self.assertEqual(revised["title"], "बीस लड्डुओं का चोर")
+
     def test_concept_validation_rejects_repeated_overlay(self):
         concept = self.sample_concept()
         for beat in concept["beats"]:
@@ -217,6 +518,144 @@ class FactoryLogicTests(unittest.TestCase):
         history = [{"title": "एक सीमा की कीमत", "theme": "एक व्यक्ति हमेशा मदद करता है और लोग इसे अपना हक समझ लेते हैं"}]
         self.assertTrue(producer.topic_is_too_similar("एक सीमा की कीमत", "एक अलग शुरुआत", history))
         self.assertFalse(producer.topic_is_too_similar("बारिश में एक पुरानी आदत", "चाय और खिड़की के पास अकेलापन", history))
+
+    def test_owner_locked_replan_excludes_only_matching_terminal_rejected_attempt(self):
+        history = {
+            "topics": [
+                {
+                    "title": "बीस लड्डुओं का चोर",
+                    "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+                    "status": "qa_rejected_not_published",
+                    "qa_passed": False,
+                    "owner_approved": False,
+                    "job_id": "20261130_052924",
+                    "reel_id": "reel_01_052924",
+                },
+                {
+                    "title": "सूखी छतरी",
+                    "theme": "दो दोस्तों के बीच अनकही दूरी।",
+                    "status": "qa_rejected_not_published",
+                    "qa_passed": False,
+                    "job_id": "20261031_115742",
+                    "reel_id": "reel_01_old",
+                },
+                {
+                    "title": "बीस लड्डुओं का चोर",
+                    "theme": "छिपे हुए मज़ाक में परिवारिक भरोसा",
+                    "status": "qa_rejected_not_published",
+                    "qa_passed": False,
+                    "owner_approved": False,
+                    "job_id": "20261130_113340",
+                    "reel_id": "reel_01_113340",
+                },
+                {
+                    "title": "बीस लड्डुओं का चोर",
+                    "theme": "एक पूर्व स्वीकृत और प्रकाशित कहानी।",
+                    "status": "published",
+                    "qa_passed": True,
+                    "owner_approved": True,
+                    "job_id": "old-approved-job",
+                    "reel_id": "old-approved-reel",
+                },
+            ]
+        }
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Owner-locked six-beat family mystery with Kamla, Riya, Sonu and Bauji.",
+        }):
+            filtered = producer.novelty_history_for_owner_locked_replan(history)
+        self.assertEqual(len(filtered["topics"]), 2)
+        self.assertEqual(filtered["topics"][0]["title"], "सूखी छतरी")
+        self.assertEqual(filtered["topics"][1]["status"], "published")
+        self.assertFalse(any(
+            item["title"] == "बीस लड्डुओं का चोर" and item["status"] == "qa_rejected_not_published"
+            for item in filtered["topics"]
+        ))
+
+    def test_owner_locked_replan_allows_only_same_rejected_story_and_keeps_other_duplicate_guard(self):
+        old_locked = {
+            "title": "बीस लड्डुओं का चोर",
+            "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+            "status": "qa_rejected_not_published",
+            "qa_passed": False,
+            "owner_approved": False,
+            "job_id": "20261130_052924",
+            "reel_id": "reel_01_052924",
+        }
+        unrelated = {
+            "title": "एक सीमा की कीमत",
+            "theme": "एक व्यक्ति हमेशा मदद करता है और लोग इसे अपना हक समझ लेते हैं।",
+            "status": "published",
+            "qa_passed": True,
+            "owner_approved": True,
+        }
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Owner-locked six-beat family mystery.",
+        }):
+            filtered = producer.novelty_history_for_owner_locked_replan({"topics": [old_locked, unrelated]})
+        self.assertFalse(producer.topic_is_too_similar(
+            "बीस लड्डुओं का चोर",
+            old_locked["theme"],
+            filtered["topics"],
+        ))
+        self.assertTrue(producer.topic_is_too_similar(
+            "एक सीमा की कीमत",
+            "कोई अलग थीम",
+            filtered["topics"],
+        ))
+
+    def test_acquire_approved_concept_accepts_explicit_replan_after_its_own_qa_rejection(self):
+        prior = {
+            "title": "बीस लड्डुओं का चोर",
+            "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+            "status": "qa_rejected_not_published",
+            "qa_passed": False,
+            "owner_approved": False,
+            "job_id": "20261130_052924",
+            "reel_id": "reel_01_052924",
+        }
+        candidate = self.sample_concept()
+        candidate["title"] = "बीस लड्डुओं का चोर"
+        candidate["theme"] = prior["theme"]
+        candidate["human_detail"] = "बाऊजी हर मिठाई की गिनती चश्मा उतारकर करते हैं"
+        scores = {
+            key: 5 for key in (
+                "hook_clarity", "specificity", "human_specificity", "emotional_resonance",
+                "story_progression", "payoff", "readability", "originality",
+                "creative_contribution_beyond_stock", "visual_match", "photoreal_prompt_quality",
+                "motion_feasibility", "continuity_coherence", "voiceover_rhythm",
+                "caption_quality", "share_value", "platform_safety",
+            )
+        }
+        with patch.dict(os.environ, {
+            "BSK_STORY_TITLE": "बीस लड्डुओं का चोर",
+            "BSK_STORY_BRIEF": "Owner-locked six-beat family mystery.",
+        }), patch.object(producer, "generate_concept", return_value=candidate), patch.object(
+            producer, "judge_concept", return_value={"approved": True, "scores": scores, "revision_notes": []}
+        ):
+            concept, review = producer.acquire_approved_concept(
+                {"topics": [prior], "generated_count": 1}, "micro_story",
+                producer.datetime.now(producer.TZ), 0
+            )
+        self.assertEqual(concept["title"], "बीस लड्डुओं का चोर")
+        self.assertTrue(concept["editorial_review"]["approved"])
+        self.assertTrue(review["approved"])
+
+    def test_rejected_story_remains_a_duplicate_without_explicit_owner_lock(self):
+        prior = {
+            "title": "बीस लड्डुओं का चोर",
+            "theme": "घर के मीठे रहस्यों में पकड़े जाने पर भी अपनी गरिमा और हँसी बनाए रखना।",
+            "status": "qa_rejected_not_published",
+            "qa_passed": False,
+            "owner_approved": False,
+            "job_id": "20261130_052924",
+            "reel_id": "reel_01_052924",
+        }
+        with patch.dict(os.environ, {}, clear=True):
+            filtered = producer.novelty_history_for_owner_locked_replan({"topics": [prior]})
+        self.assertEqual(filtered["topics"], [prior])
+        self.assertTrue(producer.topic_is_too_similar("बीस लड्डुओं का चोर", prior["theme"], filtered["topics"]))
 
     def test_caption_discloses_fiction_only_for_story_pillars(self):
         story = {"pillar": "micro_story", "caption": "एक छोटी कहानी।", "hashtags": ["#BinaShorKe"]}
@@ -426,14 +865,17 @@ class FactoryLogicTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "critical visual defect"):
             producer.enforce_visual_qa({"status": "warning", "critical_issue": True})
 
-    def test_visual_qa_outage_keeps_manual_review_path_open(self):
-        producer.enforce_visual_qa({"status": "not_completed", "human_review_required": True})
+    def test_visual_qa_outage_fails_closed_before_delivery(self):
+        with self.assertRaisesRegex(RuntimeError, "did not complete"):
+            producer.enforce_visual_qa({"status": "not_completed", "human_review_required": True})
 
     def test_pexels_is_optional_when_free_local_graphics_are_available(self):
         with patch.object(producer, "GEMINI_API_KEY", "test-key"), \
              patch.object(producer, "TELEGRAM_BOT_TOKEN", "test-token"), \
+             patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), \
+             patch.object(producer, "OPENROUTER_FREE_ONLY", True), \
              patch.object(producer, "PEXELS_API_KEY", ""):
-            producer.require_env()  # Pexels key intentionally omitted.
+            producer.require_env()  # Provider config is satisfied; Pexels remains optional.
 
     def test_published_command_marks_exact_title_as_confirmed(self):
         history = {"topics": [{"title": "एक अलग कहानी", "pillar": "micro_story", "status": "ready_for_manual_publish_not_confirmed_published"}]}
@@ -608,7 +1050,7 @@ class FactoryLogicTests(unittest.TestCase):
 
 
 class LocalMediaQATests(unittest.TestCase):
-    def test_local_asr_matches_known_hindi_text_without_remote_api(self):
+    def test_local_asr_matches_six_known_hindi_lines_without_remote_api(self):
         import sys
         import types
         import os
@@ -618,9 +1060,14 @@ class LocalMediaQATests(unittest.TestCase):
         from unittest.mock import Mock, patch
         with TemporaryDirectory() as folder:
             reel_dir = Path(folder)
-            wav = reel_dir / "voice_01.wav"; wav.write_bytes(b"fake source")
+            wavs = []
+            expected_line = "कभी-कभी मदद करना अच्छा होता है।"
+            for index in range(6):
+                wav = reel_dir / f"voice_{index + 1:02d}.wav"
+                wav.write_bytes(b"fake source")
+                wavs.append(wav)
             fake_model = Mock()
-            fake_model.transcribe.return_value = ([types.SimpleNamespace(text=" कभी-कभी मदद करना अच्छा होता है। ")], types.SimpleNamespace(language="hi", language_probability=0.96))
+            fake_model.transcribe.return_value = ([types.SimpleNamespace(text=f" {expected_line} ")], types.SimpleNamespace(language="hi", language_probability=0.96))
             fake_module = types.SimpleNamespace(WhisperModel=Mock(return_value=fake_model))
             def fake_ffmpeg(command, timeout=180):
                 Path(command[-1]).write_bytes(b"v" * 8000)
@@ -628,10 +1075,12 @@ class LocalMediaQATests(unittest.TestCase):
             producer._ASR_MODEL = None
             try:
                 with patch.dict(sys.modules, {"faster_whisper": fake_module}), patch.object(producer, "run_cmd", side_effect=fake_ffmpeg), patch.dict(os.environ, {"BSK_ASR_QA": "1", "BSK_ASR_MODEL": "large-v3-turbo"}):
-                    report = producer.audio_transcript_qa([wav], ["कभी-कभी मदद करना अच्छा होता है।"], reel_dir)
+                    report = producer.audio_transcript_qa(wavs, [expected_line] * 6, reel_dir)
                 self.assertEqual(report["status"], "likely_match")
                 self.assertEqual(report["character_error_rate"], 0.0)
+                self.assertEqual(len(report["per_beat"]), 6)
                 self.assertTrue(report["human_review_required"])
+                fake_model.transcribe.assert_called_once() if False else self.assertEqual(fake_model.transcribe.call_count, 6)
             finally:
                 producer._ASR_MODEL = old_model
 

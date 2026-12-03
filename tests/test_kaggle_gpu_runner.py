@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -51,8 +53,57 @@ class CameraCoverageTests(unittest.TestCase):
             self.assertIn(runner["shot_coverage_instruction"](scene_index, 6), prompt)
             self.assertIn(f"SHOT {scene_index}:", prompt)
             self.assertIn("Do not add people, props, dialogue or events", prompt)
+            self.assertIn("High-end stylized-realistic volumetric 3D", prompt)
+            self.assertIn("CG 3D adult human character", prompt)
+            self.assertIn("Never switch to live-action", prompt)
+            self.assertNotIn("Photoreal live-action cinema", prompt)
             prompts.append(prompt)
         self.assertEqual(len(prompts), 6)
+
+    def test_negative_prompt_excludes_2_5d_parallax_slideshow_and_live_action(self):
+        runner = load_gpu_runner_namespace()
+        negative = runner["NEGATIVE"].lower()
+        for token in ("2.5d", "parallax", "slideshow", "live-action footage", "photographed actors"):
+            self.assertIn(token, negative)
+        self.assertNotIn("cgi,", negative)
+
+
+
+class HuggingFaceRevisionTests(unittest.TestCase):
+    def test_extracts_snapshot_sha_from_nested_model_subfolder(self):
+        runner = load_gpu_runner_namespace()
+        sha = "a" * 40
+        with tempfile.TemporaryDirectory() as folder:
+            cached = Path(folder) / "models--Comfy-Org--Wan-2.2" / "snapshots" / sha / "split_files" / "text_encoders" / "weights.safetensors"
+            cached.parent.mkdir(parents=True)
+            cached.touch()
+            self.assertEqual(runner["hf_cache_revision"](cached), sha)
+
+    def test_extracts_snapshot_sha_through_model_symlink(self):
+        runner = load_gpu_runner_namespace()
+        sha = "b" * 40
+        with tempfile.TemporaryDirectory() as folder:
+            cached = Path(folder) / "models--Comfy-Org--Wan-2.2" / "snapshots" / sha / "split_files" / "vae" / "wan2.2_vae.safetensors"
+            cached.parent.mkdir(parents=True)
+            cached.touch()
+            link = Path(folder) / "ComfyUI" / "models" / "vae" / "wan2.2_vae.safetensors"
+            link.parent.mkdir(parents=True)
+            link.symlink_to(cached)
+            self.assertEqual(runner["hf_cache_revision"](link), sha)
+
+    def test_rejects_directory_name_as_locked_revision(self):
+        runner = load_gpu_runner_namespace()
+        with self.assertRaisesRegex(RuntimeError, "Invalid locked Hugging Face revision for clip"):
+            runner["validate_model_revision"]("clip", "text_encoders")
+
+    def test_saved_wan22_clip_and_vae_locks_are_immutable_shas(self):
+        lock = json.loads((ROOT / "data" / "toolchain_lock.json").read_text(encoding="utf-8"))
+        for key in ("unet", "clip", "vae"):
+            self.assertRegex(lock["model_revisions"][key], r"^[0-9a-f]{40}$")
+        self.assertEqual(lock["model_revisions"]["clip"], lock["model_revisions"]["vae"])
+        self.assertEqual(lock["model_sources"]["unet"]["repo_id"], "timfromhcs/Wan2.2-TI2V-5B-GGUF")
+        self.assertEqual(lock["model_sources"]["clip"]["filename"], "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors")
+        self.assertEqual(lock["model_sources"]["vae"]["filename"], "split_files/vae/wan2.2_vae.safetensors")
 
 
 if __name__ == "__main__":

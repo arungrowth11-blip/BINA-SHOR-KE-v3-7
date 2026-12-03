@@ -2,7 +2,12 @@ name: BINA SHOR KE — Owner-Directed Laddu Reel
 
 on:
   push:
-    branches: [main]
+    branches: [main, repair/wan22-hf-revision-lock-20261130, repair/groq-short-retry-and-laddu-overlay-20261130, repair/strict-qa-ocr-audio-laddu-20261130, repair/laddu-3d-openrouter-hf-preflight-20261130]
+    paths:
+      - "data/launch_laddu_reel.json"
+  pull_request:
+    types: [opened]
+    branches: [repair/wan22-hf-revision-lock-20261130]
     paths:
       - "data/launch_laddu_reel.json"
 
@@ -20,14 +25,17 @@ jobs:
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      BSK_OPENROUTER_FREE_ONLY: "true"
+      BSK_REQUIRE_OPENROUTER_KEY: "true"
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_WORKERS_AI_FREE_ONLY: ${{ secrets.CF_WORKERS_AI_FREE_ONLY }}
+      CF_VISION_META_LICENSE_ACCEPTED: ${{ secrets.CF_VISION_META_LICENSE_ACCEPTED }}
       BSK_TEXT_PROVIDER: gemini
       GROQ_TEXT_MODEL: openai/gpt-oss-120b
-      MISTRAL_TEXT_MODEL: ministral-8b-latest
-      CF_TEXT_MODEL: "@cf/meta/llama-3.1-8b-instruct"
+      CF_TEXT_MODEL: "@cf/openai/gpt-oss-20b"
+      CF_VISION_MODEL: "@cf/meta/llama-3.2-11b-vision-instruct"
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -45,6 +53,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -54,7 +63,7 @@ jobs:
       - name: Install FFmpeg, fonts and free-tier dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra tesseract-ocr tesseract-ocr-hin
           ffmpeg -filters 2>/dev/null | grep -q subtitles
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m pip install --disable-pip-version-check -r requirements-asr.txt
@@ -84,9 +93,37 @@ jobs:
           PY
 
       - name: Run repository tests before touching the old job state
-        run: python -m unittest discover -s tests -v
+        run: |
+          python -m compileall -q scripts tests
+          python -m unittest discover -s tests -v
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          for path in sorted(Path(".github/workflows").glob("*.yml")):
+              yaml.safe_load(path.read_text(encoding="utf-8"))
+              print(f"YAML OK: {path}")
+          PY
 
-      - name: Verify old Kaggle job is terminal and archive failed finalization
+      - name: Pre-dispatch Hugging Face and free-provider preflight
+        shell: bash
+        run: |
+          python scripts/studio_pipeline.py preflight-hf-models
+          python - <<'PY'
+          import os, sys
+          checks = ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "TELEGRAM_BOT_TOKEN", "KAGGLE_USERNAME", "KAGGLE_KEY")
+          for name in checks:
+              print(f"{name}: {'present' if os.getenv(name, '').strip() else 'missing'}")
+          if not os.getenv("OPENROUTER_API_KEY", "").strip():
+              raise SystemExit("OPENROUTER_API_KEY is required; no provider request or GPU dispatch was started.")
+          if os.getenv("BSK_OPENROUTER_FREE_ONLY", "").lower() != "true":
+              raise SystemExit("BSK_OPENROUTER_FREE_ONLY must be true.")
+          if not os.getenv("GEMINI_API_KEY", "").strip():
+              raise SystemExit("GEMINI_API_KEY is required for the configured Hindi TTS path.")
+          if not os.getenv("TELEGRAM_BOT_TOKEN", "").strip():
+              raise SystemExit("TELEGRAM_BOT_TOKEN is required for review-kit delivery.")
+          PY
+
+      - name: Verify current failed Kaggle job is terminal and archive its evidence
         id: archive
         shell: bash
         run: |
@@ -94,45 +131,82 @@ jobs:
           printf '{"username":"%s","key":"%s"}' "$KAGGLE_USERNAME" "$KAGGLE_KEY" > "$HOME/.kaggle/kaggle.json"
           chmod 600 "$HOME/.kaggle/kaggle.json"
           python - <<'PY'
-          import json, shutil
+          import re, shutil
           from pathlib import Path
           import sys
           sys.path.insert(0, "scripts")
           import studio_pipeline as sp
 
           state = sp.load_json(sp.PENDING, {}) or {}
-          expected_id = "20261031_115742"
-          if state.get("job_id") != expected_id or state.get("status") != "finalize_failed":
+          allowed_pending_statuses = {"gpu_failed", "finalize_failed", "qa_rejected", "gpu_running", "archived_abandoned"}
+          prior_status = str(state.get("status", "")).strip()
+          if prior_status not in allowed_pending_statuses:
               raise SystemExit(
-                  "Refusing to archive unexpected pending job: "
-                  f"id={state.get('job_id')}, status={state.get('status')}"
+                  "Refusing to archive a non-terminal or unexpected pending job: "
+                  f"id={state.get('job_id')}, status={prior_status or 'missing'}"
               )
+          job_id = str(state.get("job_id", "")).strip()
+          if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", job_id):
+              raise SystemExit("Pending job id is missing or unsafe; refusing to archive or dispatch.")
+
+          archive_dir = Path("data/archive")
+          archive_dir.mkdir(parents=True, exist_ok=True)
+          archive_path = archive_dir / f"pending_gpu_job_{job_id}.json"
+          if prior_status == "archived_abandoned":
+              archived = sp.load_json(archive_path, {}) or {}
+              recorded_terminal = state.get("remote_terminal_status_at_archive")
+              if (not archive_path.exists()
+                      or archived.get("job_id") != job_id
+                      or archived.get("status") != state.get("archived_job_status")
+                      or state.get("archived_job_status") not in {"gpu_failed", "finalize_failed", "qa_rejected", "gpu_running"}
+                      or recorded_terminal not in {"COMPLETE", "ERROR", "CANCELLED"}):
+                  raise SystemExit("Archived pending state lacks matching terminal evidence; refusing to dispatch.")
+              if any(reel.get("qa_passed") is True or reel.get("owner_approved") is True for reel in state.get("reels", []) if isinstance(reel, dict)):
+                  raise SystemExit("Archived job already passed QA or received owner approval; refusing a duplicate launch.")
+              kernel_id = str(state.get("kaggle_kernel_id", "")).strip()
+              if not kernel_id:
+                  raise SystemExit("Archived job has no Kaggle kernel id; refusing to dispatch.")
+              status, raw = sp.kaggle_status(kernel_id)
+              print(f"Previously archived Kaggle job status: {status}")
+              if status != recorded_terminal:
+                  raise SystemExit("Previously archived Kaggle status no longer matches its terminal record; refusing to dispatch. " + raw[-1000:])
+              print(f"Previous terminal job {job_id} is already archived with matching Kaggle evidence; no assets will be reused.")
+              raise SystemExit(0)
+          manifest = state.get("manifest")
+          if not isinstance(manifest, dict) or manifest.get("job_id") != job_id or not manifest.get("reels"):
+              raise SystemExit("Pending manifest is incomplete or does not match the job id; refusing to start a fresh GPU job.")
+          reels = state.get("reels") if isinstance(state.get("reels"), list) else []
+          if any(reel.get("qa_passed") is True or reel.get("owner_approved") is True for reel in reels if isinstance(reel, dict)):
+              raise SystemExit("A Reel from the pending job already passed QA or received owner approval; refusing duplicate dispatch.")
           kernel_id = str(state.get("kaggle_kernel_id", "")).strip()
           if not kernel_id:
-              raise SystemExit("Old pending job has no Kaggle kernel id; refusing to start a second GPU job.")
+              raise SystemExit("Pending job has no Kaggle kernel id; refusing to start a second GPU job.")
           status, raw = sp.kaggle_status(kernel_id)
-          print(f"Old Kaggle kernel status: {status}")
+          print(f"Current Kaggle kernel status: {status}")
           if status in {"RUNNING", "QUEUED", "COMPILING", "CREATED", "UNKNOWN"}:
               raise SystemExit(
-                  "Old Kaggle kernel is not confirmed terminal. The official Kaggle CLI has no "
-                  "kernel-stop command, so this launcher will not fake a cancellation or start a duplicate. "
-                  "Stop the active session in Kaggle UI, then rerun the one-shot launch. "
-                  + raw[-1000:]
+                  "The previous Kaggle kernel is not confirmed terminal. The official Kaggle CLI has no "
+                  "kernel-stop command, so no duplicate GPU job will be started. Stop the active session "
+                  "in Kaggle UI, then rerun the one-shot launch. " + raw[-1000:]
               )
           if status not in {"COMPLETE", "ERROR", "CANCELLED"}:
               raise SystemExit("Unrecognized Kaggle terminal state; refusing to launch: " + status)
           archive_dir = Path("data/archive")
           archive_dir.mkdir(parents=True, exist_ok=True)
-          archive_path = archive_dir / f"pending_gpu_job_{expected_id}.json"
+          archive_path = archive_dir / f"pending_gpu_job_{job_id}.json"
           if archive_path.exists():
               raise SystemExit(f"Archive already exists; refusing to overwrite: {archive_path}")
           shutil.copy2(sp.PENDING, archive_path)
           state["status"] = "archived_abandoned"
           state["archived_at_ist"] = sp.datetime.now(sp.TZ).isoformat(timespec="seconds")
-          state["archived_reason"] = "Owner requested a fresh Laddu Chori Reel; previous finalization failed its scene-timing QA gate."
+          state["archived_reason"] = (
+              f"Owner-authorized fresh one-Reel attempt after prior terminal {prior_status}; "
+              "the failed GPU imagery and assets are not reused."
+          )
+          state["archived_job_status"] = prior_status
           state["remote_terminal_status_at_archive"] = status
           sp.write_json(sp.PENDING, state)
-          print(f"Archived old job without deleting its evidence: {archive_path}")
+          print(f"Archived terminal failed job {job_id} without deleting evidence: {archive_path}; Kaggle={status}")
           PY
 
       - name: Run one fresh owner-directed Reel through the free GPU pipeline
@@ -172,6 +246,22 @@ jobs:
                   print(f"REEL_DELIVERED title={latest['reels'][0].get('title')} elapsed={elapsed//3600:02d}:{(elapsed%3600)//60:02d}:{elapsed%60:02d} (HH:MM:SS)")
                   break
               latest_status = latest.get("status")
+              if latest_status == "finalize_failed":
+                  error_text = str(latest.get("finalize_error", "")).lower()
+                  retry_count = int(latest.get("retry_finalization_count", 0) or 0)
+                  if "rendered-frame visual qa did not complete" in error_text and retry_count < 1:
+                      print("Visual QA had a transient incomplete response. Reusing the same COMPLETE Kaggle output for one bounded retry-finalize; no GPU dispatch.")
+                      retry_result = subprocess.run([sys.executable, "scripts/studio_pipeline.py", "retry-finalize"], text=True)
+                      latest = json.loads(pending_path.read_text(encoding="utf-8"))
+                      latest_status = latest.get("status")
+                      if latest_status == "delivered":
+                          start = datetime.fromisoformat(latest.get("requested_at_ist") or latest["created_at_ist"])
+                          end = datetime.fromisoformat(latest.get("completed_at_ist") or latest.get("delivery_completed_at_ist") or latest["created_at_ist"])
+                          elapsed = max(0, int((end - start).total_seconds()))
+                          print(f"REEL_DELIVERED title={latest['reels'][0].get('title')} elapsed={elapsed//3600:02d}:{(elapsed%3600)//60:02d}:{elapsed%60:02d} (HH:MM:SS)")
+                          break
+                      if retry_result.returncode != 0 or latest_status in terminal_bad:
+                          raise SystemExit(f"Bounded QA-only retry failed safely: status={latest_status}; error={latest.get('finalize_error') or latest.get('qa_rejection_reason') or latest.get('gpu_error')}")
               if result.returncode != 0 or latest_status in terminal_bad:
                   raise SystemExit(f"Finalization failed safely: status={latest_status}; error={latest.get('finalize_error') or latest.get('qa_rejection_reason') or latest.get('gpu_error')}")
               if latest_status not in {"gpu_running", "gpu_complete", "finalizing"}:
@@ -186,6 +276,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: bsk-laddu-one-reel-${{ github.run_number }}
+          retention-days: 1
           path: |
             data/pending_gpu_job.json
             data/archive/**
@@ -196,7 +287,6 @@ jobs:
             kaggle_kernel/studio_kaggle.py
             kaggle_kernel/kernel-metadata.json
             output/**
-          retention-days: 7
           if-no-files-found: ignore
 
       - name: Persist state and consume one-shot launch marker
@@ -208,6 +298,17 @@ jobs:
           git config user.email "bina-shor-ke-studio[bot]@users.noreply.github.com"
           git add -A data/pending_gpu_job.json data/archive data/history.json data/telegram_state.json data/performance_log.csv data/toolchain_lock.json data/launch_laddu_reel.json
           if ! git diff --cached --quiet; then
-            git commit -m "Archive old Reel and record owner-directed laddu launch [skip ci]"
-            git push
+            git commit -m "Archive prior Reel and record owner-directed laddu production state [skip ci]"
+            target_branch="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
+            if [ -z "$target_branch" ]; then
+              echo "::error::Cannot determine the checked-out branch; refusing an unsafe state push."
+              exit 1
+            fi
+            git fetch origin "$target_branch"
+            if ! git rebase FETCH_HEAD; then
+              git rebase --abort || true
+              echo "::error::State branch advanced with conflicting changes; evidence remains in this run artifact and no force-push was attempted."
+              exit 1
+            fi
+            git push origin "HEAD:$target_branch"
           fi

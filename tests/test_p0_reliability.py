@@ -85,9 +85,18 @@ class P0ReliabilityIntegrationTests(unittest.TestCase):
                 "qa_passed": True, "telegram_delivered": True,
             }]}), encoding="utf-8")
             lock_path = base / "toolchain_lock.json"
-            lock_path.write_text(json.dumps({"gpu_benchmark": {
-                "qualified": True, "estimated_3_reel_hours": 6.0
-            }}), encoding="utf-8")
+            lock_path.write_text(json.dumps({
+                "status": "locked",
+                "comfyui_commit": "a" * 40,
+                "comfyui_gguf_commit": "b" * 40,
+                "model_revisions": {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40},
+                "model_sources": {
+                    "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+                    "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+                    "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+                },
+                "gpu_benchmark": {"qualified": True, "estimated_3_reel_hours": 6.0},
+            }), encoding="utf-8")
 
             def simulate_telegram_approval(_history):
                 fresh = producer.load_history()
@@ -103,6 +112,7 @@ class P0ReliabilityIntegrationTests(unittest.TestCase):
                  patch.object(studio_pipeline.producer, "require_env"), \
                  patch.object(studio_pipeline, "configure_kaggle_cli"), \
                  patch.object(studio_pipeline.producer, "process_telegram_feedback", side_effect=simulate_telegram_approval), \
+                 patch.object(studio_pipeline, "verify_hf_toolchain", return_value=[{"component": "unet"}, {"component": "clip"}, {"component": "vae"}]), \
                  patch.object(studio_pipeline.producer, "next_post_slots", side_effect=RuntimeError("AFTER_WEEKLY_GATE")):
                 with self.assertRaisesRegex(RuntimeError, "AFTER_WEEKLY_GATE"):
                     studio_pipeline.plan_week(3)
@@ -110,15 +120,54 @@ class P0ReliabilityIntegrationTests(unittest.TestCase):
             saved = json.loads(history_path.read_text(encoding="utf-8"))
             self.assertEqual(saved["one_reel_qualification"]["reel_id"], "reel_01_pilot")
 
+    def test_legacy_completed_gpu_manifest_backfills_sources_only_on_exact_lock_match(self):
+        revisions = {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40}
+        sources = {
+            "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+            "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+            "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+        }
+        locked = {
+            "status": "locked",
+            "comfyui_commit": "a" * 40,
+            "comfyui_gguf_commit": "b" * 40,
+            "model_revisions": revisions,
+            "model_sources": sources,
+        }
+        legacy_manifest = {
+            "job_id": "legacy-complete-job",
+            "comfyui_commit": "a" * 40,
+            "comfyui_gguf_commit": "b" * 40,
+            "model_revisions": revisions,
+            # Older worker omitted model_sources; all other immutable identity is retained.
+        }
+
+        with tempfile.TemporaryDirectory() as folder:
+            lock_path = Path(folder) / "toolchain_lock.json"
+            lock_path.write_text(json.dumps(locked), encoding="utf-8")
+            with patch.object(studio_pipeline, "TOOLCHAIN_LOCK", lock_path):
+                result = studio_pipeline.verify_or_lock_toolchain(legacy_manifest, "legacy-complete-job")
+                self.assertEqual(result["model_sources"], sources)
+
+                mismatched = dict(legacy_manifest)
+                mismatched["model_revisions"] = {**revisions, "clip": "f" * 40}
+                with self.assertRaisesRegex(RuntimeError, "no exact preflight-verified lock can safely backfill"):
+                    studio_pipeline.verify_or_lock_toolchain(mismatched, "mismatched-job")
+
     def test_five_scene_one_reel_can_produce_a_gpu_benchmark(self):
         """A valid one-Reel story may have five beats; do not make the weekly gate impossible."""
         with tempfile.TemporaryDirectory() as folder:
             old_path = studio_pipeline.TOOLCHAIN_LOCK
             studio_pipeline.TOOLCHAIN_LOCK = Path(folder) / "toolchain_lock.json"
             observed = {
-                "comfyui_commit": "comfy-sha",
-                "comfyui_gguf_commit": "gguf-sha",
-                "model_revisions": {"unet": "unet-sha", "clip": "clip-sha", "vae": "vae-sha"},
+                "comfyui_commit": "a" * 40,
+                "comfyui_gguf_commit": "b" * 40,
+                "model_revisions": {"unet": "c" * 40, "clip": "d" * 40, "vae": "e" * 40},
+                "model_sources": {
+                    "unet": {"repo_id": "owner/unet", "filename": "model.gguf"},
+                    "clip": {"repo_id": "owner/clip", "filename": "text_encoders/model.safetensors"},
+                    "vae": {"repo_id": "owner/vae", "filename": "vae/model.safetensors"},
+                },
                 "runtime_packages": {"torch": "2.x"},
                 "total_elapsed_seconds": 1800,
                 "scenes": [{"generation_elapsed_seconds": 120} for _ in range(5)],
@@ -172,14 +221,21 @@ class P0ReliabilityIntegrationTests(unittest.TestCase):
             self.assertEqual(saved["job_id"], "saved-checkpoint-job")
 
     def test_reel_qa_and_telegram_delivery_guards_fail_closed(self):
-        studio_pipeline.ensure_reel_qa_passed({"technical": {"technical_checks_passed": True}})
-        with self.assertRaisesRegex(RuntimeError, "technical QA"):
+        valid_technical = {
+            "technical_checks_passed": True,
+            "rendered_frame_visual_qa": {"status": "reviewed", "critical_issue": False},
+            "full_video_motion_diagnostics": {"status": "passed"},
+            "ocr_qa": {"status": "passed"},
+            "local_hindi_asr_transcript_qa": {"status": "likely_match"},
+            "sha256": "a" * 64,
+        }
+        self.assertTrue(studio_pipeline.ensure_reel_qa_passed({"technical": valid_technical}))
+        with self.assertRaisesRegex(RuntimeError, "Technical QA"):
             studio_pipeline.ensure_reel_qa_passed({"technical": {"technical_checks_passed": False}})
         with self.assertRaisesRegex(RuntimeError, "visual QA"):
-            studio_pipeline.ensure_reel_qa_passed({"technical": {
-                "technical_checks_passed": True,
-                "rendered_frame_visual_qa": {"status": "warning"},
-            }})
+            bad_visual = dict(valid_technical)
+            bad_visual["rendered_frame_visual_qa"] = {"status": "not_completed"}
+            studio_pipeline.ensure_reel_qa_passed({"technical": bad_visual})
         studio_pipeline.ensure_complete_telegram_delivery({
             "video": True, "cover": True, "message": True, "publish_kit": True
         })
