@@ -820,8 +820,10 @@ class FactoryLogicTests(unittest.TestCase):
     def test_pexels_is_optional_when_free_local_graphics_are_available(self):
         with patch.object(producer, "GEMINI_API_KEY", "test-key"), \
              patch.object(producer, "TELEGRAM_BOT_TOKEN", "test-token"), \
+             patch.object(producer, "OPENROUTER_API_KEY", "test-openrouter-key"), \
+             patch.object(producer, "OPENROUTER_FREE_ONLY", True), \
              patch.object(producer, "PEXELS_API_KEY", ""):
-            producer.require_env()  # Pexels key intentionally omitted.
+            producer.require_env()  # Provider config is satisfied; Pexels remains optional.
 
     def test_published_command_marks_exact_title_as_confirmed(self):
         history = {"topics": [{"title": "एक अलग कहानी", "pillar": "micro_story", "status": "ready_for_manual_publish_not_confirmed_published"}]}
