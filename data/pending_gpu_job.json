@@ -2,7 +2,7 @@
   "job_id": "20261130_113340",
   "created_at_ist": "2026-11-30T11:36:20+05:30",
   "requested_at_ist": "2026-11-30T11:33:37+05:30",
-  "status": "qa_rejected",
+  "status": "archived_abandoned",
   "kaggle_kernel_id": "arunkumar12051990/bina-shor-ke-private-cinematic-scene-worker",
   "manifest": {
     "job_id": "20261130_113340",
@@ -470,5 +470,9 @@
   "last_finalize_retry_reason": "Same completed Kaggle job; no GPU redispatch. The legacy manifest omitted model_sources, now safely backfilled only from exact matching preflight-verified immutable model revisions and source commits.",
   "active_finalizing_reel_id": "reel_01_113340",
   "qa_rejection_reason": "RuntimeError: Rendered-frame visual QA did not complete with an explicit pass; the Reel was not added to the publish kit. Preserve the GPU output and retry QA only once.",
-  "qa_rejected_at_ist": "2026-12-02T20:36:20+05:30"
+  "qa_rejected_at_ist": "2026-12-02T20:36:20+05:30",
+  "archived_at_ist": "2026-12-03T08:05:15+05:30",
+  "archived_reason": "Owner-authorized fresh one-Reel attempt after prior terminal qa_rejected; the failed GPU imagery and assets are not reused.",
+  "archived_job_status": "qa_rejected",
+  "remote_terminal_status_at_archive": "COMPLETE"
 }
