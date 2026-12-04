@@ -5,11 +5,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 class WorkflowConfigTests(unittest.TestCase):
-    def test_weekly_dispatch_runs_saturday_in_ist(self):
-        body = (ROOT / '.github' / 'workflows' / 'weekly-factory.yml').read_text(encoding='utf-8')
-        self.assertIn('cron: "37 7 * * 6"', body)
-        self.assertIn('timezone: "Asia/Kolkata"', body)
-        self.assertNotIn('cron: "37 7 * * 0"', body)
+    def test_kaggle_fallback_is_manual_only_and_has_no_schedule(self):
+        weekly = (ROOT / '.github' / 'workflows' / 'weekly-factory.yml').read_text(encoding='utf-8')
+        launch = (ROOT / '.github' / 'workflows' / 'launch-laddu-reel.yml').read_text(encoding='utf-8')
+        self.assertNotIn('schedule:', weekly)
+        self.assertNotIn('cron:', weekly)
+        self.assertIn('legacy-plan-one', weekly)
+        self.assertIn('legacy-plan-week', weekly)
+        self.assertIn('workflow_dispatch:', launch)
+        self.assertIn('confirm_legacy_kaggle', launch)
+        self.assertNotIn('  push:', launch)
+
+    def test_google_flow_is_primary_local_mcp_route(self):
+        config = (ROOT / '.codex' / 'config.toml').read_text(encoding='utf-8')
+        readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        instructions = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
+        self.assertIn('google-flow-browser-mcp', config)
+        self.assertIn('Google Flow Browser MCP is the **primary', readme)
+        self.assertIn('flow_submit_generation', instructions)
+        self.assertIn('No paid API fallback', instructions)
+        self.assertIn('Facebook/Instagram publishing', instructions)
 
     def test_optional_provider_secrets_and_cloudflare_model_are_yaml_safe(self):
         for name in ("weekly-factory.yml", "poll-gpu.yml"):

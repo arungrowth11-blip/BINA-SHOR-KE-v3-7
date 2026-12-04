@@ -1,0 +1,7 @@
+# Project-scoped local MCP configuration.
+# Read by trusted Codex/ChatGPT desktop projects; not by GitHub Actions or Android.
+[mcp_servers.google_flow]
+command = "npx"
+args = ["-y", "google-flow-browser-mcp"]
+startup_timeout_sec = 60
+tool_timeout_sec = 1800

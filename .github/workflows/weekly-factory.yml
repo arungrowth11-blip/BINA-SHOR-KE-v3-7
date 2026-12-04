@@ -1,20 +1,17 @@
-name: BINA SHOR KE — Director and AI Reel Dispatch
+name: BINA SHOR KE — Legacy Wan2.2/Kaggle fallback (manual only)
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Run offline preflight, queue one test Reel, or plan a 3-Reel batch"
+        description: "Run offline preflight or explicitly select the legacy Wan2.2/Kaggle fallback"
         required: true
         default: "preflight"
         type: choice
         options:
           - "preflight"
-          - "plan-one"
-          - "plan-week"
-  schedule:
-    - cron: "37 7 * * 6"
-      timezone: "Asia/Kolkata"
+          - "legacy-plan-one"
+          - "legacy-plan-week"
 
 permissions:
   contents: write
@@ -28,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      RUN_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'plan-week' }}
+      RUN_MODE: ${{ inputs.mode || 'preflight' }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
@@ -79,9 +76,9 @@ jobs:
           python scripts/studio_pipeline.py preflight
 
       - name: Editorial director — plan a one-Reel test or weekly AI-video batch
-        if: env.RUN_MODE == 'plan-one' || env.RUN_MODE == 'plan-week'
+        if: env.RUN_MODE == 'legacy-plan-one' || env.RUN_MODE == 'legacy-plan-week'
         run: |
-          if [[ "$RUN_MODE" == "plan-one" ]]; then
+          if [[ "$RUN_MODE" == "legacy-plan-one" ]]; then
             python scripts/studio_pipeline.py plan-one
           else
             python scripts/studio_pipeline.py plan
@@ -100,7 +97,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Persist anti-repeat history and job state
-        if: always() && (env.RUN_MODE == 'plan-week' || env.RUN_MODE == 'plan-one')
+        if: always() && (env.RUN_MODE == 'legacy-plan-week' || env.RUN_MODE == 'legacy-plan-one')
         continue-on-error: true
         run: |
           git config user.name "bina-shor-ke-studio[bot]"

@@ -1,10 +1,13 @@
-name: BINA SHOR KE — Owner-Directed Laddu Reel
+name: LEGACY — BINA SHOR KE Wan2.2/Kaggle fallback (manual opt-in)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "data/launch_laddu_reel.json"
+  workflow_dispatch:
+    inputs:
+      confirm_legacy_kaggle:
+        description: "Run the legacy Wan2.2/Kaggle path instead of Google Flow MCP"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -14,7 +17,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  legacy-notice:
+    if: ${{ inputs.confirm_legacy_kaggle != true }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Google Flow MCP is the primary video route. No legacy Kaggle GPU job was started.'
+
   launch-one:
+    if: ${{ inputs.confirm_legacy_kaggle == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
