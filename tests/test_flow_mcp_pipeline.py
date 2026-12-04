@@ -44,10 +44,14 @@ class FlowMcpPipelineTests(unittest.TestCase):
             choose_reel({"reels": [sample_reel(), sample_reel()]}, None)
 
     def test_reel_id_path_traversal_is_rejected(self):
-        reel = sample_reel()
-        reel["reel_id"] = "../escape"
-        with self.assertRaises(RuntimeError):
-            export_prompts_from_state({"reels": [reel]})
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            reel = sample_reel()
+            reel["reel_id"] = "../escape"
+            pending = root / "pending.json"
+            pending.write_text(json.dumps({"reels": [reel]}, ensure_ascii=False), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "unsafe path characters"):
+                export_prompts(pending, None, root / "output")
 
     def test_scene_prompt_carries_visual_bible_and_no_text_guardrails(self):
         reel = sample_reel()
@@ -80,14 +84,6 @@ class FlowMcpPipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Missing Flow scene"):
                 validate_clips(run_dir)
             self.assertFalse((run_dir / "flow_clip_validation.json").exists())
-
-
-def export_prompts_from_state(state):
-    reel = state["reels"][0]
-    reel_id = str(reel.get("reel_id", "")).strip()
-    if not reel_id or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for ch in reel_id):
-        raise RuntimeError("Reel ID contains unsafe path characters.")
-    return reel
 
 
 if __name__ == "__main__":
