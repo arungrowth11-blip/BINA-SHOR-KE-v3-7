@@ -2009,7 +2009,8 @@ def render_reel(concept: dict[str, Any], reel_dir: Path, asset_ids: set[str], hi
     enforce_visual_qa(frame_review)
     technical = {
         "duration_seconds": round(final_duration, 2),
-        "resolution": "1080x1920", "aspect_ratio": "9:16", "frame_rate_target": f"{target_fps} fps" + (" (native Wan cadence)" if require_ai_video else ""),
+        "resolution": "1080x1920", "aspect_ratio": "9:16", "frame_rate_target": f"{target_fps} fps (post-production output)",
+        "video_generation_provider": concept.get("video_generation_provider", "Wan2.2 (legacy Kaggle workflow)"),
         "ffprobe_media_info": media_info, "file_size_mb": round(video_path.stat().st_size / 1024 / 1024, 2),
         "voice_segments": len(concept["beats"]), "stock_video_segments": stock_scenes,
         "original_custom_graphic_scenes": original_graphic_scenes,
@@ -2019,6 +2020,7 @@ def render_reel(concept: dict[str, Any], reel_dir: Path, asset_ids: set[str], hi
         "originality_safeguards": concept.get("originality_safeguards", {}),
         "meta_originality_or_monetization_guaranteed": False,
         "technical_checks_passed": True, "original_sound_bed_mixed": True, "rendered_frame_visual_qa": frame_review,
+        "local_hindi_asr_transcript_qa": narration_qa,
         "audio_timing_adjustments": rhythm_adjustments,
         "manual_review_required": [
             "Listen once for Hindi pronunciation and pacing.",
