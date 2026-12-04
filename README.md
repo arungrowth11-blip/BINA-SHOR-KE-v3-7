@@ -1,46 +1,52 @@
-# BINA SHOR KE — AI Cinematic Story Factory v3.7 P0 Reliability
+# BINA SHOR KE — AI Cinematic Story Factory v3.8 Flow-MCP
 
-A private GitHub Actions + Kaggle free-GPU pipeline for original Hindi faceless Reels. The target cadence is three Reels/week, but the workflow requires a successful one-Reel GPU qualification before a weekly batch. It automates editorial planning, multi-provider text generation and critique, Wan2.2 video scene generation through ComfyUI, Hindi TTS, branded post-production, local Hindi ASR, full-video black/freeze diagnostics, beat-stratified visual QA, scene checkpoint recovery and Telegram delivery. **Facebook publishing stays manual.**
+Google Flow Browser MCP is the **primary scene-video generation route**. The MCP server runs locally beside the owner's visible Chrome/Edge browser and Google Flow session. GitHub Actions does not host or impersonate that account. Wan2.2/ComfyUI on Kaggle remains a manual legacy fallback only; the automatic Kaggle schedule and push-triggered one-shot launch are disabled. Facebook/Instagram publishing remains manual.
 
 ## Architecture
 
-- **Primary writer:** Gemini 3.8 Flash Free Tier.
-- **Optional text failover / independent editor:** Groq `openai/gpt-oss-120b` Free, Mistral `ministral-8b-latest` in Studio Free mode, and Cloudflare Workers AI `@cf/meta/llama-3.1-8b-instruct` only with explicit Free-plan opt-in. Requests fail over sequentially; there is no paid route or parallel prompt fan-out.
-- **Narration:** Gemini 3.8 Flash-Lite TTS remains the only qualified production Hindi voice. Local Whisper ASR checks transcript alignment; it is not a TTS fallback.
-- **Video:** Wan2.2 TI2V-5B Q4_K_M GGUF on Kaggle free GPU through ComfyUI. Model output 704×1280 / 24fps; final render is upscaled to 1080×1920.
-- **Post:** FFmpeg/Pillow, custom typography, subtitles, overlays, cover and locally synthesized ambience.
-- **Delivery/learning:** private Telegram; `/approve` or `/reject` records the final owner decision; manual publishing; `/published` and `/insights` feed measured history.
+- **Primary video generation:** Google Flow through the upstream local MCP server (visible browser, durable SQLite state, prompt preparation, owner-approved generation, resumable polling, download and FFprobe validation).
+- **Local project integration:** project-scoped MCP configuration at .codex/config.toml; agent instructions in AGENTS.md; migration runbook in docs/FLOW_MCP_MIGRATION_HINDI.md.
+- **Story and scene prompts:** existing BSK editorial director and pending Reel manifest. The Flow exporter creates a prompt file for every scene and carries the visual bible into each prompt.
+- **Post-production:** existing BSK FFmpeg pipeline remains responsible for Hindi narration, Devanagari subtitles, BINA SHOR KE branding, editorial overlays, cover, audio mix, captions, hashtags and review kit.
+- **Quality controls:** exact scene count, SHA-256, FFprobe duration/resolution/aspect ratio, Hindi audio checks, sampled-frame visual QA and human review. Missing clips or incomplete visual QA block the publish kit.
+- **Delivery:** local owner review kit; optional explicit Telegram delivery. No Facebook/Instagram auto-publishing.
 
-## Storytelling quality system
+## Run Flow MCP
 
-Twelve rotating narrative devices reduce repeated formula. Every concept requires a small lived-in human detail, a character contradiction, the cost of a choice and an emotional aftertaste. An independent critic scores human specificity, emotional resonance, dialogue naturalness, originality, payoff, story progression, visual feasibility and platform safety. Weak concepts are revised once, then rejected. The 0–100 “10K-ambition” index is an editorial readiness rubric, **not a view prediction**.
+On a trusted local desktop with Node.js 22.13+, Chrome/Edge, FFmpeg/FFprobe, Python and the required BSK local runtime configuration:
 
-## No-code setup
+1. Open the repository in Codex/ChatGPT desktop with the project trusted and the local MCP server enabled.
+2. Run python scripts/flow_mcp_pipeline.py export-prompts.
+3. Use the google_flow MCP tools documented in docs/FLOW_MCP_MIGRATION_HINDI.md. Google sign-in remains owner-only; each credit-consuming submit requires explicit owner approval after checking the actual UI price.
+4. Download each result into output/google_flow/<reel_id>/flow_clips/scene_XX.mp4.
+5. Run python scripts/flow_mcp_pipeline.py validate-clips --run-dir output/google_flow/<reel_id>, then python scripts/flow_mcp_pipeline.py finalize --run-dir output/google_flow/<reel_id>.
 
-See [`README_HINDI.md`](README_HINDI.md) for the Windows/GitHub Desktop walkthrough. Required Actions secrets:
+A successful prompt export is not a successful video generation. A downloaded scene set is not a finished Reel. Finalization requires local Gemini TTS/visual-QA configuration and Devanagari-capable fonts; GitHub Actions secrets are not automatically exposed to the local desktop process. The final report is the source of truth.
 
-- `GEMINI_API_KEY`
-- `TELEGRAM_BOT_TOKEN`
-- `KAGGLE_USERNAME`
-- `KAGGLE_KEY`
+## Local requirements and privacy
 
-Recommended optional free text keys: `GROQ_API_KEY` and `MISTRAL_API_KEY`. Cloudflare uses `CF_ACCOUNT_ID`, `CF_API_TOKEN`, and exact opt-in secret `CF_WORKERS_AI_FREE_ONLY=YES`; it is OFF by default because Workers Paid usage above the free allocation can be billable. Do not enable it unless you have confirmed the account is on Workers Free. Do not configure billing/Pay-as-you-go for Gemini, Groq or Mistral. Disable GitHub Actions paid overage.
+- Node.js 22.13+, Google Chrome or Microsoft Edge, FFmpeg and FFprobe.
+- Python dependencies from requirements.txt.
+- Local GEMINI_API_KEY for BSK Hindi TTS and completed visual QA. TELEGRAM_BOT_TOKEN is only needed when explicitly using the optional --telegram delivery flag.
+- Configure local secrets through a secure OS environment/secret manager. Never paste them into chat or commit them.
+- MCP browser profile, cookies, SQLite state, downloaded media and prompt output remain local/ignored. Do not commit any of them.
+- Google Flow credits are finite and vary by plan/model/duration/resolution. Check each actual UI cost before submitting; no extra paid API fallback is enabled.
 
-Run: `preflight` → `plan-one` → confirm the Reel is QA-passed and delivered to Telegram → send `/approve title=Exact Reel Title` → run `plan-week`. The workflow re-checks Telegram updates and requires the persistent one-Reel qualification record plus a qualified GPU benchmark before dispatching a weekly batch. The system has not yet been live-tested against your API/GPU/Telegram accounts. Free provider quotas and Kaggle GPU availability may change; the software stops rather than selecting a paid fallback.
+## Legacy fallback
+
+The old Wan2.2/Kaggle path remains in the repository for a deliberate, manual fallback only. It is not scheduled and is not triggered by pushing a launch JSON. Use only when explicitly requested; it does not automatically take over if Flow is unavailable.
 
 ## Important limitations
 
-No guarantee of artifact-free video, audience distribution, 10,000 views, monetization or Meta recommendation eligibility. Sampled-frame QA and technical motion checks supplement (but do not replace) one full human playback. If Kaggle exposes output after a failed run, verified scenes may be saved to a private Kaggle dataset and resumed; hard infrastructure loss may still prevent recovery. Gemini Free Tier prompts/responses may be used to improve Google products; only invented, public-safe stories belong in this workflow. Review the Wan2.2 upstream and quantization model license/NOTICE before commercial use.
+Flow MCP is unofficial browser automation, not a stable Google Flow API. UI changes can require adapter updates. Local MCP is available only on a supported desktop host; Android chat cannot operate the local Chrome session. The system does not guarantee artifact-free generation, audience reach, 10,000 views, monetization or Meta recommendation eligibility. Each final Reel still requires human playback and owner approval before manual upload.
 
 ## References
 
-- [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing) · [Gemini speech generation](https://ai.google.dev/gemini-api/docs/speech-generation)
-- [Groq models](https://console.groq.com/docs/models) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
-- [Mistral Free mode](https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key)
-- [Cloudflare Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) · [OpenAI-compatible endpoints](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/)
-- [Hugging Face Inference Providers pricing](https://huggingface.co/docs/inference-providers/pricing)
-- [Kaggle GPU usage](https://www.kaggle.com/docs/efficient-gpu-usage) · [Wan2.2 TI2V-5B GGUF and license/NOTICE](https://huggingface.co/timfromhcs/Wan2.2-TI2V-5B-GGUF)
-
+- [Google Flow credit help](https://support.google.com/flow/answer/16353333)
+- [Google Flow getting started](https://support.google.com/flow/answer/16353332)
+- [Google Flow Browser MCP upstream](https://github.com/hitjcl/google-flow-mcp)
+- [ChatGPT/Codex local MCP configuration](https://learn.chatgpt.com/docs/extend/mcp)
+- [FFmpeg Windows builds](https://www.gyan.dev/ffmpeg/builds)
 
 ## v3.5 recovery and candidate lab
 
