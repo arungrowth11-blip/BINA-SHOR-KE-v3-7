@@ -108,7 +108,7 @@ def export_prompts(pending_path: Path, reel_id: str | None, output_root: Path) -
         scenes.append({
             "scene_index": index,
             "file_name": f"scene_{index:02d}.mp4",
-            "prompt_file": str(prompt_path.relative_to(ROOT)).replace("\\", "/"),
+            "prompt_file": str(prompt_path.relative_to(run_dir)).replace("\\", "/"),
             "prompt": prompt,
             "voiceover": beat.get("voiceover", ""),
             "visual_direction": beat.get("visual_direction", ""),
