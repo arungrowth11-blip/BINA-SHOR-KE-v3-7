@@ -271,8 +271,22 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
             "The video remains local for diagnosis; no publish kit or Telegram delivery was created. "
             f"QA status={visual.get('status', 'missing')}"
         )
-    if build.get("technical", {}).get("technical_checks_passed") is not True:
+    technical = build.get("technical", {})
+    if technical.get("technical_checks_passed") is not True:
         raise RuntimeError("BSK technical QA did not pass; no publish kit was created.")
+    audio_qa = technical.get("local_hindi_asr_transcript_qa", {})
+    if audio_qa.get("status") != "likely_match":
+        raise RuntimeError(
+            "Hindi voiceover transcript QA did not pass (expected likely_match). "
+            f"Actual status={audio_qa.get('status', 'missing')}; install the local ASR requirements, "
+            "inspect narration_expected.txt/asr_transcript.txt and rerun only after correction."
+        )
+    motion = visual.get("full_video_motion_diagnostics", {})
+    if motion.get("status") != "passed":
+        raise RuntimeError(
+            "Full-video motion diagnostics did not pass; no publish kit was created. "
+            f"Motion status={motion.get('status', 'missing')}"
+        )
 
     slot_text = manifest.get("planned_publish_at") or datetime.now(TZ).isoformat()
     slot = datetime.fromisoformat(slot_text)
