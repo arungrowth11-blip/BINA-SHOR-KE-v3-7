@@ -66,6 +66,10 @@ python -m pip install --disable-pip-version-check -r requirements.txt
 if ($LASTEXITCODE -ne 0) {
     throw "Python requirements installation failed."
 }
+python -m pip install --disable-pip-version-check -r requirements-asr.txt
+if ($LASTEXITCODE -ne 0) {
+    throw "CPU Hindi ASR requirements installation failed."
+}
 
 # Windows Nirmala UI is Devanagari-capable. Configure FFmpeg/libass to use it.
 $fontDir = "$env:WINDIR\Fonts"
