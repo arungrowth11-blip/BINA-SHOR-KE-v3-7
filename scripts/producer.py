@@ -56,7 +56,9 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.8-flash")
 GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-lite-tts")
 TTS_VOICE = os.getenv("TTS_VOICE", "Kore")
-FONT_DIR = "/usr/share/fonts/truetype/noto"
+FONT_DIR = os.getenv("BSK_FONT_DIR", "/usr/share/fonts/truetype/noto")
+SUBTITLE_FONT_NAME = os.getenv("BSK_SUBTITLE_FONT_NAME", "Noto Sans Devanagari")
+BRAND_FONT_NAME = os.getenv("BSK_BRAND_FONT_NAME", "Noto Sans")
 # A conservative request pacing guard for free-tier TTS quotas (roughly <= 3 requests/min).
 TTS_MIN_INTERVAL_SECONDS = max(0.0, float(os.getenv("TTS_MIN_INTERVAL_SECONDS", "21")))
 _LAST_TTS_REQUEST_AT = 0.0
@@ -1500,9 +1502,9 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Brand,Noto Sans,30,&H00D6BA8A,&H000000FF,&H00101010,&H00000000,-1,0,0,0,100,100,2,0,1,2,0,8,50,50,0,1
-Style: Cover,Noto Sans Devanagari,86,&H00F7F1E7,&H000000FF,&H00101010,&HAA101010,-1,0,0,0,100,100,2,0,3,2,0,5,72,72,0,1
-Style: Sub,Noto Sans Devanagari,43,&H00E0D9CE,&H000000FF,&H00101010,&H00000000,0,0,0,0,100,100,1,0,1,1,0,5,72,72,0,1
+Style: Brand,{BRAND_FONT_NAME},30,&H00D6BA8A,&H000000FF,&H00101010,&H00000000,-1,0,0,0,100,100,2,0,1,2,0,8,50,50,0,1
+Style: Cover,{SUBTITLE_FONT_NAME},86,&H00F7F1E7,&H000000FF,&H00101010,&HAA101010,-1,0,0,0,100,100,2,0,3,2,0,5,72,72,0,1
+Style: Sub,{SUBTITLE_FONT_NAME},43,&H00E0D9CE,&H000000FF,&H00101010,&H00000000,0,0,0,0,100,100,1,0,1,1,0,5,72,72,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -1522,9 +1524,9 @@ WrapStyle: 2
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Brand,Noto Sans,28,&H00D6BA8A,&H000000FF,&H00101010,&HAA101010,-1,0,0,0,100,100,2,0,3,1,0,8,60,60,0,1
-Style: Main,Noto Sans Devanagari,58,&H00F8F4EC,&H000000FF,&H00101010,&HAA101010,-1,0,0,0,100,100,0,0,3,2,0,5,68,68,0,1
-Style: Tag,Noto Sans Devanagari,28,&H00E9D3A5,&H000000FF,&H00201D19,&HBB201D19,-1,0,0,0,100,100,1,0,3,1,0,7,32,32,0,1
-Style: Counter,Noto Sans,24,&H00E6DFD3,&H000000FF,&H00101010,&HAA101010,-1,0,0,0,100,100,1,0,3,1,0,9,48,48,0,1
+Style: Main,{SUBTITLE_FONT_NAME},58,&H00F8F4EC,&H000000FF,&H00101010,&HAA101010,-1,0,0,0,100,100,0,0,3,2,0,5,68,68,0,1
+Style: Tag,{SUBTITLE_FONT_NAME},28,&H00E9D3A5,&H000000FF,&H00201D19,&HBB201D19,-1,0,0,0,100,100,1,0,3,1,0,7,32,32,0,1
+Style: Counter,{BRAND_FONT_NAME},24,&H00E6DFD3,&H000000FF,&H00101010,&HAA101010,-1,0,0,0,100,100,1,0,3,1,0,9,48,48,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -2595,7 +2597,7 @@ def safe_caption(concept: dict[str, Any]) -> str:
 def build_credits_text(concept: dict[str, Any], credits: list[dict[str, Any]], reel_dir: Path) -> str:
     lines = [
         f"BINA SHOR KE — {concept['title']}",
-        "Primary visual source: original AI-generated scenes produced by the open-weight Wan2.2 TI2V-5B model; verify the current model/quantization licence notice in the project docs before commercial use.",
+        f"Primary visual source: {concept.get('video_generation_provider', 'Wan2.2 TI2V-5B (legacy local/Kaggle workflow)')}. Verify the current provider/model terms before commercial use.",
     ]
     if credits:
         lines.extend([
