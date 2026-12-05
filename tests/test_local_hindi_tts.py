@@ -32,7 +32,7 @@ class LocalHindiTtsFallbackTests(unittest.TestCase):
                 "        out.setnchannels(1)\n"
                 "        out.setsampwidth(2)\n"
                 "        out.setframerate(24000)\n"
-                "        out.writeframes(b'\\x00\\x00' * 12000)\n",
+                "        out.writeframes(b'\\x00\\x00' * 24000)\n",
                 encoding="utf-8",
             )
             output = root / "voice.wav"
