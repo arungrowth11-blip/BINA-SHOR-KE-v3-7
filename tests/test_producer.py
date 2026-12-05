@@ -321,8 +321,10 @@ class FactoryLogicTests(unittest.TestCase):
         response.json.return_value = {"steps": [{"type": "model_output", "content": [{"type": "audio", "data": encoded}]}]}
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder) / "voice.wav"
-            with patch.object(producer.requests, "post", return_value=response) as mocked:
-                producer.tts_wav("यह केवल बोली जाने वाली पंक्ति है।", out, voice_direction="धीमे बोलें; आखिरी शब्द में हल्की नरमी रखें।")
+            with patch.dict(os.environ, {"BSK_TTS_PROVIDER": "gemini"}):
+                with patch.object(producer, "GEMINI_API_KEY", "test-key"):
+                    with patch.object(producer.requests, "post", return_value=response) as mocked:
+                        producer.tts_wav("यह केवल बोली जाने वाली पंक्ति है।", out, voice_direction="धीमे बोलें; आखिरी शब्द में हल्की नरमी रखें।")
             payload = mocked.call_args.kwargs["json"]
             self.assertEqual(payload["input"][0]["content"][0]["text"], "यह केवल बोली जाने वाली पंक्ति है।")
             self.assertEqual(payload["response_format"]["mime_type"], "audio/l16")
