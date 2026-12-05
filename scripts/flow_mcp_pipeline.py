@@ -318,6 +318,11 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
         "owner_credit_approval_required": True,
         "human_review_required": True,
     }
+    quality["manual_review_required"] = manual_review + [
+        "Watch the complete Reel once on a phone before publishing.",
+        "Confirm all four recurring characters, scene continuity, subtitles, branding and final music/audio mix.",
+    ]
+    quality["status"] = "READY_FOR_OWNER_REVIEW_NOT_PUBLISHED"
     (reel_dir / "quality_report.json").write_text(
         json.dumps(quality, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
