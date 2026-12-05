@@ -30,14 +30,13 @@ function Get-LatestRun {
 switch ($Action) {
     "setup" {
         & (Join-Path $Root "scripts\setup_flow_mcp_windows.ps1")
-        if ($LASTEXITCODE -ne 0) { throw "Desktop setup failed." }
         break
     }
     "prepare" {
         if (-not (Test-Path $Pipeline)) { throw "Flow pipeline script is missing." }
-        $args = @("export-prompts")
-        if ($ReelId.Trim()) { $args += @("--reel-id", $ReelId.Trim()) }
-        & $Python $Pipeline @args
+        $pipelineArgs = @("export-prompts")
+        if ($ReelId.Trim()) { $pipelineArgs += @("--reel-id", $ReelId.Trim()) }
+        & $Python $Pipeline @pipelineArgs
         if ($LASTEXITCODE -ne 0) { throw "Prompt preparation failed." }
         $run = Get-LatestRun
         if (-not $run) { throw "Prompt export did not create a run folder." }
