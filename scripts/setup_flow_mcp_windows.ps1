@@ -1,5 +1,5 @@
 # BINA SHOR KE — one-time Windows workstation bootstrap
-# Run from any folder: powershell -ExecutionPolicy Bypass -File .\scripts\setup_flow_mcp_windows.ps1
+# Run from the repository root: powershell -ExecutionPolicy Bypass -File scripts\BSK-Flow.ps1 setup
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
