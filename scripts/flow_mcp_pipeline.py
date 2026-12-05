@@ -138,8 +138,26 @@ def export_prompts(pending_path: Path, reel_id: str | None, output_root: Path) -
     )
     (run_dir / "FLOW_MCP_README.txt").write_text(
         "Generate each scene using its matching prompt file. Inspect controls first; prepare, check displayed cost, "
-        "then obtain owner approval before submitting. Download each completed video to flow_clips/scene_XX.mp4. "
-        "Do not commit this output folder. After all scenes are downloaded, run validate-clips and finalize.\n",
+        "then obtain one explicit owner approval for the itemized six-scene batch before submitting. "
+        "Download each completed video to flow_clips/scene_XX.mp4. Do not commit this output folder. "
+        "After all scenes are downloaded, run scripts/BSK-Flow.ps1 status and then finalize.\\n",
+        encoding="utf-8",
+    )
+    (run_dir / "FLOW_MCP_TASK.md").write_text(
+        "# BINA SHOR KE — execute this local Google Flow MCP job" + "\n" +
+        "" + "\n" +
+        "Work only in the local, trusted desktop session with the configured google_flow MCP server. Never use GitHub Actions or a hosted runner to impersonate the owner's browser." + "\n" +
+        "" + "\n" +
+        "1. Read flow_manifest.json and every prompt under prompts/. Confirm six scenes and the required 9:16 vertical output." + "\n" +
+        "2. Call the MCP health check and inspect the available tools. If login is required, start the visible-browser login flow and stop while the owner signs in. Never ask for or handle passwords, OTPs or cookies." + "\n" +
+        "3. Create or open one Flow project for this Reel. Inspect the current Flow UI and choose a model that is actually available today; do not hard-code retired model names. Keep the visual style expressive, genuinely animated 3D with consistent adult characters, faces, clothing, props and home layout." + "\n" +
+        "4. Prepare all six scene jobs from their exact prompt files. Use the same project and visual bible. If the discovered MCP tools support verified reference-image binding, use a clean frame from Scene 1 as a reference for later scenes and confirm the binding; otherwise rely on the written visual bible and report that references were not bound." + "\n" +
+        "5. Before any submission, inspect the displayed credit cost for every prepared scene and show the owner the model, duration, resolution, per-scene cost and total batch cost. Do not submit until the owner explicitly approves that exact six-scene batch and total. A previous general request to build the pipeline is not credit-spend approval." + "\n" +
+        "6. After approval only, submit the six prepared jobs. Record each job ID. Poll or resume existing jobs; if a state is ambiguous, inspect it before considering a retry. Never duplicate a submission just because polling timed out." + "\n" +
+        "7. Download the six finished videos into flow_clips/scene_01.mp4 through scene_06.mp4. Verify every download is complete and belongs to the expected scene. Do not substitute still images or missing scenes." + "\n" +
+        "8. Stop after download and report exact paths/status. The owner will run scripts/BSK-Flow.ps1 status and scripts/BSK-Flow.ps1 finalize. Never publish to Facebook or Instagram." + "\n" +
+        "" + "\n" +
+        "If the UI, model, account, credits or tool schema differs from expectation, stop safely and report the mismatch. Do not guess UI indexes or invent success." + "\n",
         encoding="utf-8",
     )
     print(f"FLOW_PROMPTS_EXPORTED={len(scenes)}")
@@ -215,11 +233,6 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
     if len(rows) != int(manifest["expected_scene_count"]):
         raise RuntimeError("Scene count mismatch; refusing finalization.")
 
-    if not os.environ.get("GEMINI_API_KEY", "").strip():
-        raise RuntimeError(
-            "Local GEMINI_API_KEY is not configured. GitHub Actions secrets are not automatically exposed "
-            "to local tools; configure it securely in your local environment. Do not paste it into chat."
-        )
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is not on PATH. Install FFmpeg and restart the terminal.")
 
@@ -265,21 +278,26 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
             os.environ["REQUIRE_AI_VIDEO"] = previous
 
     visual = build.get("technical", {}).get("rendered_frame_visual_qa", {})
-    if visual.get("status") != "reviewed" or visual.get("critical_issue") is True:
+    technical = build.get("technical", {})
+    if visual.get("status") == "warning" or visual.get("critical_issue") is True:
         raise RuntimeError(
-            "Visual QA did not explicitly complete with a reviewed/non-critical result. "
-            "The video remains local for diagnosis; no publish kit or Telegram delivery was created. "
+            "Visual QA found a critical defect. The Reel remains local; no publish kit was created. "
             f"QA status={visual.get('status', 'missing')}"
         )
-    technical = build.get("technical", {})
     if technical.get("technical_checks_passed") is not True:
         raise RuntimeError("BSK technical QA did not pass; no publish kit was created.")
+
+    # Gemini/ASR outages must not masquerade as a pass, but neither should they
+    # prevent a technically sound draft from reaching the owner for a real playback review.
     audio_qa = technical.get("local_hindi_asr_transcript_qa", {})
+    manual_review = []
+    if visual.get("status") != "reviewed":
+        manual_review.append(
+            "Automated visual AI review was unavailable or incomplete. Inspect every scene and QA frame manually."
+        )
     if audio_qa.get("status") != "likely_match":
-        raise RuntimeError(
-            "Hindi voiceover transcript QA did not pass (expected likely_match). "
-            f"Actual status={audio_qa.get('status', 'missing')}; install the local ASR requirements, "
-            "inspect narration_expected.txt/asr_transcript.txt and rerun only after correction."
+        manual_review.append(
+            "Hindi ASR did not confirm the script match. Listen to the complete narration and verify every word."
         )
     motion = visual.get("full_video_motion_diagnostics", {})
     if motion.get("status") != "passed":
@@ -300,6 +318,11 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
         "owner_credit_approval_required": True,
         "human_review_required": True,
     }
+    quality["manual_review_required"] = manual_review + [
+        "Watch the complete Reel once on a phone before publishing.",
+        "Confirm all four recurring characters, scene continuity, subtitles, branding and final music/audio mix.",
+    ]
+    quality["status"] = "READY_FOR_OWNER_REVIEW_NOT_PUBLISHED"
     (reel_dir / "quality_report.json").write_text(
         json.dumps(quality, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -326,6 +349,10 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
         "quality_report": str(reel_dir / "quality_report.json"),
         "visual_qa": visual,
         "technical": build["technical"],
+        "manual_review_required": manual_review + [
+            "Watch the complete Reel once on a phone before publishing.",
+            "Confirm all four recurring characters, scene continuity, subtitles, branding and final music/audio mix.",
+        ],
         "delivery": delivery,
         "facebook_auto_publish": False,
         "completed_at_ist": datetime.now(TZ).isoformat(timespec="seconds"),

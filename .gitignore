@@ -13,3 +13,7 @@ data/tts_cache/
 .cache/
 Thumbs.db
 .DS_Store
+
+# Local Python environment and downloaded model/runtime files.
+.venv/
+models/

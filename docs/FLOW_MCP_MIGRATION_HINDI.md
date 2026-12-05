@@ -11,9 +11,9 @@ Upstream: https://github.com/hitjcl/google-flow-mcp (MIT). यह local MCP serv
 ## Desktop MCP setup
 
 Windows PC पर repository root में PowerShell खोलकर एक बार यह चलाएँ:
-powershell -ExecutionPolicy Bypass -File scripts/setup_flow_mcp_windows.ps1
+powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 setup
 
-यह script केवल missing Node.js/FFmpeg prerequisites install करती है, Python + CPU Hindi-ASR dependencies install करती है और Windows subtitle fonts configure करती है. यह Google account में login नहीं करती और Flow credits खर्च नहीं करती.
+यह project-local .venv बनाता है, Node.js/FFmpeg/Git जाँचता है, CPU-only Hindi Pocket-TTS runtime और voice model install करता है, ASR dependency जोड़ता है तथा WAV smoke test चलाता है. यह Google account में login नहीं करता और Flow credits खर्च नहीं करता.
 
 इस repository में .codex/config.toml project-scoped MCP entry है. Trusted local project को Codex CLI, IDE extension या ChatGPT desktop app में खोलने पर यह npx -y google-flow-browser-mcp के माध्यम से server शुरू करने के लिए configured है. Current OpenAI documentation के अनुसार ChatGPT desktop app, Codex CLI और IDE extension local MCP configuration साझा करते हैं; desktop app में Settings → MCP servers से local STDIO server भी जोड़ा जा सकता है. Android app इस local Chrome/MCP process को host नहीं करता.
 
@@ -23,14 +23,14 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_flow_mcp_windows.ps1
 - Google Chrome या Microsoft Edge
 - FFmpeg और FFprobe
 - Google account में Google Flow access और पर्याप्त credits
-- BSK local post-production के लिए Python dependencies (pip install -r requirements.txt), Gemini TTS key और Devanagari-capable fonts
+- BSK local post-production के लिए project .venv, Devanagari-capable fonts और स्थानीय Indus Pocket-TTS model (CPU, लगभग 1.2 GiB RAM reference measurement); Gemini API key narration के लिए optional है
 
 Google account login visible browser में स्वयं करें. Password, OTP, 2FA, recovery code, browser profile या cookie किसी chat/repository में न भेजें. MCP की local state और browser profile user machine पर रहते हैं; उन्हें Git में कभी commit न करें.
 
 ## पहला BINA SHOR KE run
 
 1. Project को local desktop पर trusted folder से खोलें; MCP server tools उपलब्ध होने चाहिए. mcp_health_check चलाकर browser, SQLite और FFprobe status जाँचें.
-2. python scripts/flow_mcp_pipeline.py export-prompts चलाएँ. यह मौजूदा pending Reel का concept और सभी scene prompts output/google_flow/<reel_id>/ में export करेगा. किसी scene को manually rewrite करने की जरूरत नहीं.
+2. Run powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 prepare. यह मौजूदा pending Reel का concept, scene prompts और local agent task sheet output/google_flow/<reel_id>/ में export करेगा. किसी scene को manually rewrite करने की जरूरत नहीं.
 3. MCP sequence:
    - project_create
    - flow_start_login → owner visible Chrome में login करे
@@ -45,7 +45,7 @@ Google account login visible browser में स्वयं करें. Pas
    - python scripts/flow_mcp_pipeline.py validate-clips --run-dir output/google_flow/<reel_id>
    - python scripts/flow_mcp_pipeline.py finalize --run-dir output/google_flow/<reel_id>
 5. Finalizer Flow clips को मौजूदा BSK renderer के ai_clips/ input में डालता है. BSK renderer branded wordmark, Hindi voiceover, subtitles, editorial overlays, cover, audio mix, caption/hashtags और publish kit बनाता है. It does not publish to Meta.
-6. Visual QA, technical checks और Hindi audio checks के सफल होने पर ही review kit बनना चाहिए. Final file reel.mp4, cover.png, publish.txt, quality_report.json और QA reports run folder में रहेंगे. Telegram delivery अलग explicit --telegram action है; Facebook publishing हमेशा manual है.
+6. Technical checks और full-video motion scan को पास होना अनिवार्य है। Visual AI QA या local Hindi ASR उपलब्ध न होने पर उन्हें pass नहीं कहा जाएगा; review kit में human visual/audio verification की स्पष्ट अनिवार्यता दर्ज होगी। Critical visual warning, failed technical check या failed motion scan पर review kit नहीं बनेगी. Final file reel.mp4, cover.png, publish.txt, quality_report.json और QA reports run folder में रहेंगे. Telegram delivery अलग explicit --telegram action है; Facebook publishing हमेशा manual है.
 
 ## Prompt/continuity rules
 
@@ -64,7 +64,13 @@ Google की सहायता जानकारी 50 daily credits का �
 
 ## Fail-closed rules
 
-- Browser unavailable, login unconfirmed, no credits, UI mismatch, uncertain generation status, missing clip, wrong aspect ratio, incomplete download, ffprobe failure, TTS failure, ASR failure, visual QA outage or critical visual warning → stop. No mock media, no static slideshow downgrade, no auto-publish.
+- Browser unavailable, login unconfirmed, no credits, UI mismatch, uncertain generation status, missing clip, wrong aspect ratio, incomplete download, ffprobe failure, local TTS failure, critical visual warning or failed motion scan → stop. ASR/visual-AI outages do not become passes: mark them as pending manual owner review and keep Facebook/Instagram publishing disabled. No mock media, no static slideshow downgrade, no auto-publish.
 - Do not repeat a generation after timeout until flow_inspect_page and saved MCP job state establish whether the original completed. MCP supports resumable polling and durable media IDs.
-- Never add secrets or local files to Git. The existing GEMINI_API_KEY and TELEGRAM_BOT_TOKEN GitHub Actions secrets are not automatically available to a local Windows process; local TTS/Telegram steps require the corresponding environment variables configured securely on that machine. Do not paste them into chat.
+- Never add secrets or local files to Git. GitHub Actions secrets are not automatically available to a local Windows process. Local Pocket-TTS narration needs no API key; optional Gemini visual review and Telegram delivery require the corresponding environment variables configured securely on that machine. Do not paste them into chat.
 - Keep Wan2.2/Kaggle as manual fallback only. Do not launch it automatically when Flow is unavailable.
+
+
+## Local Hindi voice fallback (free, CPU)
+The Windows setup installs the pinned Kyutai Pocket-TTS runtime and downloads Indus-Labs/indus-pocket-tts into the user's LocalAppData model directory. It uses the supplied Inaya female voice, 24 kHz, int8 CPU inference; it does not clone a person or apply emotion tags. The model card notes short conversational Hindi/Hinglish is its strong case and literary/ornate language is weaker, so the final audio must be listened to before publishing. Model weights are CC-BY-4.0 and the BSK distribution must preserve the required attribution (see docs/THIRD_PARTY_NOTICES.md). The setup script runs a WAV-format smoke test before any Flow credits are requested.
+
+The finalizer no longer equates a provider outage with a QA pass: missing AI visual review or incomplete ASR is labelled for manual owner review. Obvious visual defects, technical failures and failed motion diagnostics still block the review kit. No automatic publishing is enabled.

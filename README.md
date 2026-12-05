@@ -4,11 +4,22 @@ Google Flow Browser MCP is the **primary scene-video generation route**. The MCP
 
 ## Architecture
 
+### One-command local operator flow (Windows)
+Run from the repository root:
+- First-time workstation setup: `powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 setup`
+- Prepare current story prompts: `powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 prepare`
+- After the local Google Flow MCP agent downloads all six scenes: `powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 status`
+- Build the private review kit: `powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 finalize`
+
+The prepare command writes a per-Reel FLOW_MCP_TASK.md which tells the local agent the exact safe MCP sequence. The six-scene batch must be itemized in the live Flow UI and the owner must approve its exact total credit cost before any submission. The setup installs a local CPU Hindi voice model; Gemini API credentials are not required for narration. Visual AI review is best-effort; if it is unavailable, the system still blocks technical/motion defects and labels the review kit for explicit human visual/audio verification.
+
+## Architecture
+
 - **Primary video generation:** Google Flow through the upstream local MCP server (visible browser, durable SQLite state, prompt preparation, owner-approved generation, resumable polling, download and FFprobe validation).
 - **Local project integration:** project-scoped MCP configuration at .codex/config.toml; agent instructions in AGENTS.md; migration runbook in docs/FLOW_MCP_MIGRATION_HINDI.md.
 - **Story and scene prompts:** existing BSK editorial director and pending Reel manifest. The Flow exporter creates a prompt file for every scene and carries the visual bible into each prompt.
 - **Post-production:** existing BSK FFmpeg pipeline remains responsible for Hindi narration, Devanagari subtitles, BINA SHOR KE branding, editorial overlays, cover, audio mix, captions, hashtags and review kit.
-- **Quality controls:** exact scene count, SHA-256, FFprobe duration/resolution/aspect ratio, Hindi audio checks, sampled-frame visual QA and human review. Missing clips or incomplete visual QA block the publish kit.
+- **Quality controls:** exact scene count, SHA-256, FFprobe duration/resolution/aspect ratio, Hindi audio checks, sampled-frame visual QA and human review. Missing clips, technical errors, critical visual defects or failed motion diagnostics block the review kit. Visual AI/ASR outages are explicitly labelled for owner review, never passed silently.
 - **Delivery:** local owner review kit; optional explicit Telegram delivery. No Facebook/Instagram auto-publishing.
 
 ## Run Flow MCP
@@ -27,7 +38,7 @@ A successful prompt export is not a successful video generation. A downloaded sc
 
 - Node.js 22.13+, Google Chrome or Microsoft Edge, FFmpeg and FFprobe.
 - Python dependencies from requirements.txt.
-- Local GEMINI_API_KEY for BSK Hindi TTS and completed visual QA. TELEGRAM_BOT_TOKEN is only needed when explicitly using the optional --telegram delivery flag.
+- Local Indus Pocket-TTS CPU model for Hindi narration; GEMINI_API_KEY is optional for Gemini TTS and automated visual-frame review. TELEGRAM_BOT_TOKEN is only needed when explicitly using the optional --telegram delivery flag.
 - Configure local secrets through a secure OS environment/secret manager. Never paste them into chat or commit them.
 - MCP browser profile, cookies, SQLite state, downloaded media and prompt output remain local/ignored. Do not commit any of them.
 - Google Flow credits are finite and vary by plan/model/duration/resolution. Check each actual UI cost before submitting; no extra paid API fallback is enabled.
