@@ -12,6 +12,7 @@ import argparse
 import base64
 import csv
 import difflib
+import importlib.util
 import hashlib
 import json
 import math
@@ -63,6 +64,10 @@ BRAND_FONT_NAME = os.getenv("BSK_BRAND_FONT_NAME", "Noto Sans")
 TTS_MIN_INTERVAL_SECONDS = max(0.0, float(os.getenv("TTS_MIN_INTERVAL_SECONDS", "21")))
 _LAST_TTS_REQUEST_AT = 0.0
 _ASR_MODEL = None
+_INDUS_TTS_MODULE = None
+_INDUS_TTS_MODEL = None
+_INDUS_TTS_VOICE = None
+_TTS_ENGINE_USED: str | None = None
 _LAST_TEXT_PROVIDER_USED: str | None = None
 # Per-run circuit breaker: do not repeatedly spend requests on a provider that has
 # already exhausted quota or is returning transient server/network failures.
@@ -1037,16 +1042,65 @@ def download_file(url: str, destination: Path, max_bytes: int = 150 * 1024 * 102
         raise RuntimeError("Downloaded video is unexpectedly small or invalid.")
 
 
+def _indus_tts_wav(text: str, destination: Path) -> None:
+    """Run the local Hindi Pocket-TTS voice; no network/API request is made."""
+    global _INDUS_TTS_MODULE, _INDUS_TTS_MODEL, _INDUS_TTS_VOICE, _TTS_ENGINE_USED
+    model_dir = Path(os.getenv(
+        "BSK_INDUS_TTS_DIR",
+        str(Path.home() / ".cache" / "BinaShorKe" / "indus-pocket-tts"),
+    )).expanduser()
+    speak_path = model_dir / "speak.py"
+    if not speak_path.is_file():
+        raise RuntimeError(
+            "Local Hindi TTS model is not installed. Run scripts\\setup_flow_mcp_windows.ps1 "
+            "once, or set BSK_INDUS_TTS_DIR to the Indus Pocket-TTS model folder."
+        )
+    if _INDUS_TTS_MODULE is None:
+        # The upstream Hindi model ships a small speak.py + normalizer folder beside
+        # its weights. Load that exact script without copying third-party code into Git.
+        sys.path.insert(0, str(model_dir))
+        spec = importlib.util.spec_from_file_location("bsk_indus_pocket_speak", speak_path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError(f"Could not load local Hindi TTS adapter: {speak_path}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        _INDUS_TTS_MODULE = module
+    if _INDUS_TTS_MODEL is None or _INDUS_TTS_VOICE is None:
+        _INDUS_TTS_MODEL, _INDUS_TTS_VOICE = _INDUS_TTS_MODULE.load(int8=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    _INDUS_TTS_MODULE.synthesize(
+        _INDUS_TTS_MODEL, _INDUS_TTS_VOICE, text, str(destination)
+    )
+    # Reject any unexpected format rather than silently resampling or padding corrupted audio.
+    with wave.open(str(destination), "rb") as wav_file:
+        if (
+            wav_file.getnchannels() != 1
+            or wav_file.getsampwidth() != 2
+            or wav_file.getframerate() != 24000
+            or wav_file.getnframes() < 4000
+        ):
+            raise RuntimeError("Local Hindi TTS produced an invalid WAV (expected 24 kHz mono PCM16).")
+    _TTS_ENGINE_USED = "Indus Pocket TTS (local CPU, Inaya voice)"
+
+
 def tts_wav(text: str, destination: Path, voice_direction: str | None = None) -> None:
-    """Generate Hindi speech using the free-tier TTS model and save valid 24 kHz mono WAV."""
+    """Prefer configured Gemini TTS; fall back to a pinned local Hindi model without paid APIs."""
+    global _LAST_TTS_REQUEST_AT, _TTS_ENGINE_USED
+    provider = os.getenv("BSK_TTS_PROVIDER", "auto").strip().lower()
+    if provider not in {"auto", "gemini", "local"}:
+        raise RuntimeError("BSK_TTS_PROVIDER must be one of: auto, gemini, local.")
+    if provider == "local" or (provider == "auto" and not GEMINI_API_KEY):
+        _indus_tts_wav(text, destination)
+        return
+    if provider == "gemini" and not GEMINI_API_KEY:
+        raise RuntimeError("BSK_TTS_PROVIDER=gemini but GEMINI_API_KEY is not configured.")
     url = "https://generativelanguage.googleapis.com/v1beta/interactions"
     direction = (voice_direction or "").strip()
     speech_style = (
         "Natural Hindi; warm, grounded, restrained, clear diction. "
         "Line direction: " + direction[:120]
     )
-    # Current Interactions API schema; narration text is only the requested line, style is metadata.
-    # Request raw PCM explicitly so the WAV container below is correct (no nested WAV headers).
     payload = {
         "model": GEMINI_TTS_MODEL,
         "input": [{
@@ -1060,12 +1114,9 @@ def tts_wav(text: str, destination: Path, voice_direction: str | None = None) ->
         "response_format": {"type": "audio", "mime_type": "audio/l16", "sample_rate": 24000},
         "generation_config": {"speech_config": [{"voice": TTS_VOICE}]},
     }
-    global _LAST_TTS_REQUEST_AT
     last_error = None
     for attempt in range(3):
         try:
-            # Pace calls even when a 3-Reel batch contains 15–18 short narration beats.
-            # Never upgrade to a paid endpoint if free limits are reached.
             elapsed = time.monotonic() - _LAST_TTS_REQUEST_AT
             if _LAST_TTS_REQUEST_AT and elapsed < TTS_MIN_INTERVAL_SECONDS:
                 time.sleep(TTS_MIN_INTERVAL_SECONDS - elapsed)
@@ -1103,12 +1154,24 @@ def tts_wav(text: str, destination: Path, voice_direction: str | None = None) ->
             with wave.open(str(destination), "rb") as check:
                 if check.getnchannels() != 1 or check.getsampwidth() != 2 or check.getframerate() != 24000:
                     raise ValueError("Rendered voice WAV failed sample-format verification.")
+            _TTS_ENGINE_USED = "Gemini TTS"
             return
         except Exception as exc:
             last_error = str(exc)
             if attempt < 2:
                 time.sleep((attempt + 1) * 5)
-    raise RuntimeError(f"Gemini TTS failed after retries: {last_error}. No paid model fallback was attempted.")
+
+    # Gemini 503/429 must not end the production run when the installed local
+    # Hindi model can continue without an API quota or paid endpoint.
+    try:
+        log(f"Gemini TTS unavailable ({last_error}); switching to the installed local Hindi TTS model.")
+        _indus_tts_wav(text, destination)
+        return
+    except Exception as local_error:
+        raise RuntimeError(
+            f"Gemini TTS failed ({last_error}); local Hindi TTS fallback also failed: {local_error}. "
+            "No paid API fallback was attempted."
+        ) from local_error
 
 
 def _valid_tts_wav(path: Path) -> bool:
@@ -2012,7 +2075,7 @@ def render_reel(concept: dict[str, Any], reel_dir: Path, asset_ids: set[str], hi
         "resolution": "1080x1920", "aspect_ratio": "9:16", "frame_rate_target": f"{target_fps} fps (post-production output)",
         "video_generation_provider": concept.get("video_generation_provider", "Wan2.2 (legacy Kaggle workflow)"),
         "ffprobe_media_info": media_info, "file_size_mb": round(video_path.stat().st_size / 1024 / 1024, 2),
-        "voice_segments": len(concept["beats"]), "stock_video_segments": stock_scenes,
+        "voice_segments": len(concept["beats"]), "tts_engine_used": _TTS_ENGINE_USED or "validated_cached_audio", "stock_video_segments": stock_scenes,
         "original_custom_graphic_scenes": original_graphic_scenes,
         "photoreal_ai_video_scenes": sum(1 for i in range(len(concept["beats"])) if (reel_dir / "ai_clips" / f"scene_{i+1:02d}.mp4").exists()),
         "custom_story_specific_overlays": sum(1 for beat in concept["beats"] if beat.get("overlay_text")),
