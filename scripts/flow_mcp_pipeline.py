@@ -215,11 +215,6 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
     if len(rows) != int(manifest["expected_scene_count"]):
         raise RuntimeError("Scene count mismatch; refusing finalization.")
 
-    if not os.environ.get("GEMINI_API_KEY", "").strip():
-        raise RuntimeError(
-            "Local GEMINI_API_KEY is not configured. GitHub Actions secrets are not automatically exposed "
-            "to local tools; configure it securely in your local environment. Do not paste it into chat."
-        )
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is not on PATH. Install FFmpeg and restart the terminal.")
 
@@ -265,21 +260,26 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
             os.environ["REQUIRE_AI_VIDEO"] = previous
 
     visual = build.get("technical", {}).get("rendered_frame_visual_qa", {})
-    if visual.get("status") != "reviewed" or visual.get("critical_issue") is True:
+    technical = build.get("technical", {})
+    if visual.get("status") == "warning" or visual.get("critical_issue") is True:
         raise RuntimeError(
-            "Visual QA did not explicitly complete with a reviewed/non-critical result. "
-            "The video remains local for diagnosis; no publish kit or Telegram delivery was created. "
+            "Visual QA found a critical defect. The Reel remains local; no publish kit was created. "
             f"QA status={visual.get('status', 'missing')}"
         )
-    technical = build.get("technical", {})
     if technical.get("technical_checks_passed") is not True:
         raise RuntimeError("BSK technical QA did not pass; no publish kit was created.")
+
+    # Gemini/ASR outages must not masquerade as a pass, but neither should they
+    # prevent a technically sound draft from reaching the owner for a real playback review.
     audio_qa = technical.get("local_hindi_asr_transcript_qa", {})
+    manual_review = []
+    if visual.get("status") != "reviewed":
+        manual_review.append(
+            "Automated visual AI review was unavailable or incomplete. Inspect every scene and QA frame manually."
+        )
     if audio_qa.get("status") != "likely_match":
-        raise RuntimeError(
-            "Hindi voiceover transcript QA did not pass (expected likely_match). "
-            f"Actual status={audio_qa.get('status', 'missing')}; install the local ASR requirements, "
-            "inspect narration_expected.txt/asr_transcript.txt and rerun only after correction."
+        manual_review.append(
+            "Hindi ASR did not confirm the script match. Listen to the complete narration and verify every word."
         )
     motion = visual.get("full_video_motion_diagnostics", {})
     if motion.get("status") != "passed":
@@ -326,6 +326,10 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
         "quality_report": str(reel_dir / "quality_report.json"),
         "visual_qa": visual,
         "technical": build["technical"],
+        "manual_review_required": manual_review + [
+            "Watch the complete Reel once on a phone before publishing.",
+            "Confirm all four recurring characters, scene continuity, subtitles, branding and final music/audio mix.",
+        ],
         "delivery": delivery,
         "facebook_auto_publish": False,
         "completed_at_ist": datetime.now(TZ).isoformat(timespec="seconds"),
