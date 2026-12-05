@@ -75,6 +75,23 @@ class FlowMcpPipelineTests(unittest.TestCase):
             for index in range(1, 7):
                 self.assertTrue((run_dir / "prompts" / f"scene_{index:02d}.md").is_file())
 
+    def test_export_writes_local_agent_task_sheet(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            pending = root / "pending.json"
+            pending.write_text(json.dumps({"job_id": "unit-test", "reels": [sample_reel()]}, ensure_ascii=False), encoding="utf-8")
+            run_dir = export_prompts(pending, None, root / "output")
+            task = (run_dir / "FLOW_MCP_TASK.md").read_text(encoding="utf-8")
+            self.assertIn("six-scene batch", task)
+            self.assertIn("Do not submit until the owner explicitly approves", task)
+            self.assertIn("Never publish to Facebook or Instagram", task)
+
+    def test_flow_finalizer_does_not_require_local_gemini_key(self):
+        source = (Path(__file__).resolve().parents[1] / "scripts" / "flow_mcp_pipeline.py").read_text(encoding="utf-8")
+        self.assertNotIn('os.environ.get("GEMINI_API_KEY"', source)
+        self.assertIn("Automated visual AI review was unavailable or incomplete", source)
+        self.assertIn("Listen to the complete narration", source)
+
     def test_validate_refuses_missing_scene_without_partial_pass(self):
         with tempfile.TemporaryDirectory() as temp:
             run_dir = Path(temp)
