@@ -11,9 +11,9 @@ Upstream: https://github.com/hitjcl/google-flow-mcp (MIT). यह local MCP serv
 ## Desktop MCP setup
 
 Windows PC पर repository root में PowerShell खोलकर एक बार यह चलाएँ:
-powershell -ExecutionPolicy Bypass -File scripts/setup_flow_mcp_windows.ps1
+powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 setup
 
-यह script केवल missing Node.js/FFmpeg prerequisites install करती है, Python + CPU Hindi-ASR dependencies install करती है और Windows subtitle fonts configure करती है. यह Google account में login नहीं करती और Flow credits खर्च नहीं करती.
+यह project-local .venv बनाता है, Node.js/FFmpeg/Git जाँचता है, CPU-only Hindi Pocket-TTS runtime और voice model install करता है, ASR dependency जोड़ता है तथा WAV smoke test चलाता है. यह Google account में login नहीं करता और Flow credits खर्च नहीं करता.
 
 इस repository में .codex/config.toml project-scoped MCP entry है. Trusted local project को Codex CLI, IDE extension या ChatGPT desktop app में खोलने पर यह npx -y google-flow-browser-mcp के माध्यम से server शुरू करने के लिए configured है. Current OpenAI documentation के अनुसार ChatGPT desktop app, Codex CLI और IDE extension local MCP configuration साझा करते हैं; desktop app में Settings → MCP servers से local STDIO server भी जोड़ा जा सकता है. Android app इस local Chrome/MCP process को host नहीं करता.
 
