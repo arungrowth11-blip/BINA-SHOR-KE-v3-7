@@ -7,7 +7,7 @@
 - Use python scripts/flow_mcp_pipeline.py export-prompts to prepare the scene prompt pack from data/pending_gpu_job.json.
 - Follow docs/FLOW_MCP_MIGRATION_HINDI.md for the exact Flow tool sequence. Inspect the Flow UI before filling controls. Never invent button or textbox indexes.
 - Never sign in for the owner. Never request, read, type, store, or transmit Google passwords, OTPs, recovery codes, cookies, or browser profiles.
-- Credit safety: preparing a generation does not spend credits. Prepare and itemize all six scene costs from the live UI, then obtain one explicit owner approval for the exact model/settings and total six-scene batch. That batch approval authorizes those six submissions only; no hidden retakes or replacements. Never submit if the displayed cost changes. A general architecture approval is not credit-spend approval. Before resubmitting, inspect the saved job state to avoid duplicate charges.
+- Credit safety: preparing a generation does not spend credits. Prepare and itemize all six scene costs from the live UI, then obtain one explicit owner approval for the exact model/settings and total six-scene batch. That batch approval authorizes those six submissions only; no hidden retakes or replacements. Never submit if the displayed cost changes. A general architecture approval is not credit-spend approval. After explicit approval, call flow_submit_generation with userApprovedCreditSpend=true for the approved prepared jobs only. Before resubmitting, inspect the saved job state to avoid duplicate charges.
 - Prefer currently available supported Flow models. Do not select models announced for retirement. Verify the visible model name and cost in the Flow UI before submission.
 
 ## Reel requirements
