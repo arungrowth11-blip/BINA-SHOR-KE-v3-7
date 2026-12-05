@@ -4,6 +4,17 @@ Google Flow Browser MCP is the **primary scene-video generation route**. The MCP
 
 ## Architecture
 
+### One-command local operator flow (Windows)
+Run from the repository root:
+- First-time workstation setup: `powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 setup`
+- Prepare current story prompts: `powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 prepare`
+- After the local Google Flow MCP agent downloads all six scenes: `powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 status`
+- Build the private review kit: `powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 finalize`
+
+The prepare command writes a per-Reel FLOW_MCP_TASK.md which tells the local agent the exact safe MCP sequence. The six-scene batch must be itemized in the live Flow UI and the owner must approve its exact total credit cost before any submission. The setup installs a local CPU Hindi voice model; Gemini API credentials are not required for narration. Visual AI review is best-effort; if it is unavailable, the system still blocks technical/motion defects and labels the review kit for explicit human visual/audio verification.
+
+## Architecture
+
 - **Primary video generation:** Google Flow through the upstream local MCP server (visible browser, durable SQLite state, prompt preparation, owner-approved generation, resumable polling, download and FFprobe validation).
 - **Local project integration:** project-scoped MCP configuration at .codex/config.toml; agent instructions in AGENTS.md; migration runbook in docs/FLOW_MCP_MIGRATION_HINDI.md.
 - **Story and scene prompts:** existing BSK editorial director and pending Reel manifest. The Flow exporter creates a prompt file for every scene and carries the visual bible into each prompt.
