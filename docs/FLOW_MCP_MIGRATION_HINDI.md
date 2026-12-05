@@ -64,9 +64,9 @@ Google की सहायता जानकारी 50 daily credits का �
 
 ## Fail-closed rules
 
-- Browser unavailable, login unconfirmed, no credits, UI mismatch, uncertain generation status, missing clip, wrong aspect ratio, incomplete download, ffprobe failure, TTS failure, ASR failure, visual QA outage or critical visual warning → stop. No mock media, no static slideshow downgrade, no auto-publish.
+- Browser unavailable, login unconfirmed, no credits, UI mismatch, uncertain generation status, missing clip, wrong aspect ratio, incomplete download, ffprobe failure, local TTS failure, critical visual warning or failed motion scan → stop. ASR/visual-AI outages do not become passes: mark them as pending manual owner review and keep Facebook/Instagram publishing disabled. No mock media, no static slideshow downgrade, no auto-publish.
 - Do not repeat a generation after timeout until flow_inspect_page and saved MCP job state establish whether the original completed. MCP supports resumable polling and durable media IDs.
-- Never add secrets or local files to Git. The existing GEMINI_API_KEY and TELEGRAM_BOT_TOKEN GitHub Actions secrets are not automatically available to a local Windows process; local TTS/Telegram steps require the corresponding environment variables configured securely on that machine. Do not paste them into chat.
+- Never add secrets or local files to Git. GitHub Actions secrets are not automatically available to a local Windows process. Local Pocket-TTS narration needs no API key; optional Gemini visual review and Telegram delivery require the corresponding environment variables configured securely on that machine. Do not paste them into chat.
 - Keep Wan2.2/Kaggle as manual fallback only. Do not launch it automatically when Flow is unavailable.
 
 
