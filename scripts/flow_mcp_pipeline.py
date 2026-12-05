@@ -138,8 +138,26 @@ def export_prompts(pending_path: Path, reel_id: str | None, output_root: Path) -
     )
     (run_dir / "FLOW_MCP_README.txt").write_text(
         "Generate each scene using its matching prompt file. Inspect controls first; prepare, check displayed cost, "
-        "then obtain owner approval before submitting. Download each completed video to flow_clips/scene_XX.mp4. "
-        "Do not commit this output folder. After all scenes are downloaded, run validate-clips and finalize.\n",
+        "then obtain one explicit owner approval for the itemized six-scene batch before submitting. "
+        "Download each completed video to flow_clips/scene_XX.mp4. Do not commit this output folder. "
+        "After all scenes are downloaded, run scripts/BSK-Flow.ps1 status and then finalize.\\n",
+        encoding="utf-8",
+    )
+    (run_dir / "FLOW_MCP_TASK.md").write_text(
+        "# BINA SHOR KE — execute this local Google Flow MCP job" + "\n" +
+        "" + "\n" +
+        "Work only in the local, trusted desktop session with the configured google_flow MCP server. Never use GitHub Actions or a hosted runner to impersonate the owner's browser." + "\n" +
+        "" + "\n" +
+        "1. Read flow_manifest.json and every prompt under prompts/. Confirm six scenes and the required 9:16 vertical output." + "\n" +
+        "2. Call the MCP health check and inspect the available tools. If login is required, start the visible-browser login flow and stop while the owner signs in. Never ask for or handle passwords, OTPs or cookies." + "\n" +
+        "3. Create or open one Flow project for this Reel. Inspect the current Flow UI and choose a model that is actually available today; do not hard-code retired model names. Keep the visual style expressive, genuinely animated 3D with consistent adult characters, faces, clothing, props and home layout." + "\n" +
+        "4. Prepare all six scene jobs from their exact prompt files. Use the same project and visual bible. If the discovered MCP tools support verified reference-image binding, use a clean frame from Scene 1 as a reference for later scenes and confirm the binding; otherwise rely on the written visual bible and report that references were not bound." + "\n" +
+        "5. Before any submission, inspect the displayed credit cost for every prepared scene and show the owner the model, duration, resolution, per-scene cost and total batch cost. Do not submit until the owner explicitly approves that exact six-scene batch and total. A previous general request to build the pipeline is not credit-spend approval." + "\n" +
+        "6. After approval only, submit the six prepared jobs. Record each job ID. Poll or resume existing jobs; if a state is ambiguous, inspect it before considering a retry. Never duplicate a submission just because polling timed out." + "\n" +
+        "7. Download the six finished videos into flow_clips/scene_01.mp4 through scene_06.mp4. Verify every download is complete and belongs to the expected scene. Do not substitute still images or missing scenes." + "\n" +
+        "8. Stop after download and report exact paths/status. The owner will run scripts/BSK-Flow.ps1 status and scripts/BSK-Flow.ps1 finalize. Never publish to Facebook or Instagram." + "\n" +
+        "" + "\n" +
+        "If the UI, model, account, credits or tool schema differs from expectation, stop safely and report the mismatch. Do not guess UI indexes or invent success." + "\n",
         encoding="utf-8",
     )
     print(f"FLOW_PROMPTS_EXPORTED={len(scenes)}")
