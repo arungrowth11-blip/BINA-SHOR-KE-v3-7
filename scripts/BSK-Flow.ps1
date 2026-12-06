@@ -52,16 +52,20 @@ function Get-SelectedRun {
         if (-not (Test-Path $manifestPath)) { continue }
         try {
             $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
-            $created = $directory.LastWriteTimeUtc
+            $created = $directory.CreationTimeUtc
             if ($manifest.created_at_ist) {
                 try { $created = [DateTimeOffset]::Parse([string]$manifest.created_at_ist).UtcDateTime } catch {}
             }
-            $candidates += [PSCustomObject]@{ Directory = $directory; CreatedAt = $created }
+            $candidates += [PSCustomObject]@{
+                Directory = $directory
+                CreatedAt = $created
+                CreatedOnDisk = $directory.CreationTimeUtc
+            }
         } catch {
             Write-Warning "Ignoring unreadable Flow manifest: $manifestPath"
         }
     }
-    $latest = $candidates | Sort-Object CreatedAt -Descending | Select-Object -First 1
+    $latest = $candidates | Sort-Object @{ Expression = "CreatedAt"; Descending = $true }, @{ Expression = "CreatedOnDisk"; Descending = $true } | Select-Object -First 1
     if ($latest) { return $latest.Directory }
     return $null
 }
@@ -72,10 +76,15 @@ function Invoke-Prepare {
     if (-not (Test-Path $Pipeline)) { throw "Flow pipeline script is missing: $Pipeline" }
     $pipelineArgs = @("export-prompts")
     if ($ReelId.Trim()) { $pipelineArgs += @("--reel-id", $ReelId.Trim()) }
-    & $python $Pipeline @pipelineArgs
-    if ($LASTEXITCODE -ne 0) { throw "Prompt preparation failed." }
-    $run = Get-SelectedRun
-    if (-not $run) { throw "Prompt export did not create a run folder." }
+    $pipelineOutput = & $python $Pipeline @pipelineArgs 2>&1
+    $pipelineExitCode = $LASTEXITCODE
+    $pipelineOutput | ForEach-Object { Write-Host $_ }
+    if ($pipelineExitCode -ne 0) { throw "Prompt preparation failed." }
+    $runLine = $pipelineOutput | ForEach-Object { "$_" } | Where-Object { $_ -like "RUN_DIR=*" } | Select-Object -Last 1
+    if (-not $runLine) { throw "Prompt export did not report its exact run folder." }
+    $runPath = $runLine.Substring("RUN_DIR=".Length).Trim()
+    if (-not (Test-Path $runPath -PathType Container)) { throw "Prompt export run folder does not exist: $runPath" }
+    $run = Get-Item $runPath
     Write-Host ""
     Write-Host "Prepared: $($run.FullName)"
     Write-Host "Open this repository as a trusted project in ChatGPT desktop/Codex."
