@@ -87,7 +87,7 @@ class FlowMcpPipelineTests(unittest.TestCase):
             pending.write_text(json.dumps({"job_id": "unit-test", "reels": [sample_reel()]}, ensure_ascii=False), encoding="utf-8")
             run_dir = export_prompts(pending, None, root / "output")
             task = (run_dir / "FLOW_MCP_TASK.md").read_text(encoding="utf-8")
-            self.assertIn("six-scene batch", task)
+            self.assertIn("6-scene batch", task)
             self.assertIn("Do not submit until the owner explicitly approves", task)
             self.assertIn("validate-clips --run-dir", task)
             self.assertIn("finalize --run-dir", task)
