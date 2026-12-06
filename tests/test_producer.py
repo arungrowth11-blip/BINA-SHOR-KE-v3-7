@@ -340,7 +340,7 @@ class FactoryLogicTests(unittest.TestCase):
 
     def test_tts_cache_reuses_exact_text_and_valid_wav_across_reruns(self):
         text = "एक छोटी कहानी की परीक्षण पंक्ति।"
-        cache_material = text + "\n[voice_direction=]"
+        cache_material = text + "\n[voice_direction=]\n[tts_provider=local]"
         digest = producer.hashlib.sha256(cache_material.encode("utf-8")).hexdigest()
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -386,7 +386,7 @@ class FactoryLogicTests(unittest.TestCase):
                         wav_file.writeframes(b"\x00\x00" * 24000)
                 with patch.object(producer, "tts_wav", side_effect=fake_tts):
                     self.assertEqual(producer.ensure_tts_wav(text, out), "generated")
-                cache_material = text + "\n[voice_direction=]"
+                cache_material = text + "\n[voice_direction=]\n[tts_provider=local]"
                 digest = producer.hashlib.sha256(cache_material.encode("utf-8")).hexdigest()
                 self.assertTrue((producer.TTS_CACHE_DIR / f"{digest}.wav").exists())
                 self.assertTrue((producer.TTS_CACHE_DIR / f"{digest}.wav.sha256").exists())
