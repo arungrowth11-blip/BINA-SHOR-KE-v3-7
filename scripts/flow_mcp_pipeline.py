@@ -154,7 +154,7 @@ def export_prompts(pending_path: Path, reel_id: str | None, output_root: Path) -
         "Generate each scene using its matching prompt file. Inspect controls first; prepare, check displayed cost, "
         "then obtain one explicit owner approval for the itemized six-scene batch before submitting. "
         "Download each completed video to flow_clips/scene_XX.mp4. Do not commit this output folder. "
-        "After every scene is downloaded, the local agent automatically validates the clips and runs finalization.\\n",
+        "After every scene is downloaded, the local agent automatically validates the clips and runs finalization.\n",
         encoding="utf-8",
     )
     (run_dir / "FLOW_MCP_TASK.md").write_text(
