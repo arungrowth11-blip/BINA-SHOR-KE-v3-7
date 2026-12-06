@@ -171,7 +171,7 @@ def export_prompts(pending_path: Path, reel_id: str | None, output_root: Path) -
         f"7. Download all {len(scenes)} finished videos into flow_clips/scene_01.mp4 through scene_{len(scenes):02d}.mp4. Verify every download is complete and belongs to the expected scene. Do not substitute still images or missing scenes." + "\n" +
         f"8. After all scenes are downloaded, run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" validate-clips --run-dir \"{run_dir.resolve()}\". Stop if validation fails; do not rename, replace or reuse another run's clips." + "\n" +
         f"9. If clip validation passes, run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" finalize --run-dir \"{run_dir.resolve()}\". This uses local CPU Hindi TTS and performs post-production, technical QA, motion QA and the private review-kit build. Do not invoke paid APIs." + "\n" +
-        "10. Inspect flow_finalize_report.json, quality_report.json, publish.txt and qa_frames/. Report every passed, pending and failed check honestly. Stop with the private review kit path; never publish to Facebook or Instagram." + "\n" +
+        "10. Inspect flow_finalize_report.json, quality_report.json, publish.txt and qa_frames/. Report every passed, pending and failed check honestly. Stop with the private review kit path; Never publish to Facebook or Instagram." + "\n" +
         "" + "\n" +
         "If the UI, model, account, credits or tool schema differs from expectation, stop safely and report the mismatch. Do not guess UI indexes or invent success." + "\n",
         encoding="utf-8",
