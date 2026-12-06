@@ -1,26 +1,26 @@
 # BINA SHOR KE — Google Flow Production Pipeline
 
-Google Flow Browser MCP is the primary scene-generation route. The local BSK pipeline prepares each story, exports scene prompts, validates generated clips, renders the Hindi Reel, runs technical QA and builds a private owner review kit. It never publishes to Facebook or Instagram.
+Google Flow Browser MCP is the **primary scene-generation route**. The local BSK pipeline prepares each story, exports scene prompts, validates generated clips, renders the Hindi Reel, runs technical QA and builds a private owner review kit. It never publishes to Facebook or Instagram.
 
 ## Start with one command (Windows)
 
 From the repository root, run:
 
-\`\`\`powershell
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 start
-\`\`\`
+```
 
 The command checks the project environment, installs missing desktop prerequisites when required, verifies the local Hindi voice with a real WAV smoke test, compiles the scripts and prepares a fresh, isolated Flow run folder. First-time setup downloads the pinned local CPU Hindi voice model; it does not sign in to Google or spend Flow credits.
 
 Other operator actions:
 
-\`\`\`powershell
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 setup
 powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 status
 powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 finalize
-\`\`\`
+```
 
-Use \`-RunDir "output/google_flow/<run-folder>"\` with status/finalize when you need to select an exact attempt. Every preparation creates a new timestamped run folder; clips from an older attempt cannot satisfy a new attempt's manifest.
+Use -RunDir "output/google_flow/<run-folder>" with status/finalize when you need to select an exact attempt. Every preparation creates a new timestamped run folder; clips from an older attempt cannot satisfy a new attempt's manifest.
 
 ## End-to-end operating flow
 
@@ -42,7 +42,7 @@ Use \`-RunDir "output/google_flow/<run-folder>"\` with status/finalize when you 
 - Preserve owner-supplied music unchanged unless explicitly asked otherwise. Do not add or replace a supplied track.
 - Every Reel keeps BINA SHOR KE branding, Hindi subtitles, caption, hashtags, India posting-time recommendation and engagement prompt in the review package.
 - No Facebook/Instagram auto-publishing. Telegram delivery is a separate explicit optional action.
-- Never commit generated media, TTS weights, local \`.venv\`, browser cookies/profiles, MCP SQLite state or secrets.
+- Never commit generated media, TTS weights, local .venv, browser cookies/profiles, MCP SQLite state or secrets.
 
 ## Local requirements
 
@@ -50,7 +50,7 @@ Use \`-RunDir "output/google_flow/<run-folder>"\` with status/finalize when you 
 - Python 3.11+, Node.js 22.13+, Chrome or Edge.
 - FFmpeg and FFprobe.
 - Google Flow access and enough subscription/daily credits for the approved batch.
-- The setup installs a pinned CPU Pocket-TTS runtime and downloads the Indus Hindi voice model outside the repository. Model attribution and licensing are recorded in [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
+- The setup installs a pinned CPU Pocket-TTS runtime and downloads the Indus Hindi voice model outside the repository. Model attribution and licensing are recorded in docs/THIRD_PARTY_NOTICES.md.
 
 Keep Wan2.2/Kaggle workflows as manual legacy fallback only. They are not automatically launched when Flow is unavailable. Historical scripts are retained until their references and data dependencies are proven unused; do not delete production history or rollback paths solely to make the tree look smaller.
 
