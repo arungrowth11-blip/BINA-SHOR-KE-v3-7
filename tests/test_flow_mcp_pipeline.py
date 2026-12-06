@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from scripts.flow_mcp_pipeline import (
     choose_reel,
     compose_scene_prompt,
     export_prompts,
+    render_flow_reel,
     validate_clips,
 )
 
@@ -70,6 +73,8 @@ class FlowMcpPipelineTests(unittest.TestCase):
             manifest = json.loads((run_dir / "flow_manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["provider"], "google_flow_browser_mcp")
             self.assertEqual(manifest["expected_scene_count"], 6)
+            self.assertEqual(manifest["run_id"], run_dir.name)
+            self.assertNotEqual(run_dir.name, manifest["reel_id"])
             self.assertTrue(manifest["owner_approval_required_per_credit_spend"])
             self.assertFalse(manifest["meta_auto_publish"])
             for index in range(1, 7):
@@ -82,8 +87,11 @@ class FlowMcpPipelineTests(unittest.TestCase):
             pending.write_text(json.dumps({"job_id": "unit-test", "reels": [sample_reel()]}, ensure_ascii=False), encoding="utf-8")
             run_dir = export_prompts(pending, None, root / "output")
             task = (run_dir / "FLOW_MCP_TASK.md").read_text(encoding="utf-8")
-            self.assertIn("six-scene batch", task)
+            self.assertIn("6-scene batch", task)
             self.assertIn("Do not submit until the owner explicitly approves", task)
+            self.assertIn("validate-clips --run-dir", task)
+            self.assertIn("finalize --run-dir", task)
+            self.assertIn("local CPU Hindi TTS", task)
             self.assertIn("Never publish to Facebook or Instagram", task)
 
     def test_flow_finalizer_does_not_require_local_gemini_key(self):
@@ -91,6 +99,44 @@ class FlowMcpPipelineTests(unittest.TestCase):
         self.assertNotIn('os.environ.get("GEMINI_API_KEY"', source)
         self.assertIn("Automated visual AI review was unavailable or incomplete", source)
         self.assertIn("Listen to the complete narration", source)
+
+    def test_each_export_gets_a_new_empty_run_folder(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            pending = root / "pending.json"
+            pending.write_text(json.dumps({"reels": [sample_reel()]}, ensure_ascii=False), encoding="utf-8")
+            output = root / "output"
+            first = export_prompts(pending, None, output)
+            (first / "flow_clips").mkdir()
+            (first / "flow_clips" / "scene_01.mp4").write_bytes(b"old-attempt")
+            second = export_prompts(pending, None, output)
+            self.assertNotEqual(first, second)
+            self.assertFalse((second / "flow_clips").exists())
+            manifest = json.loads((second / "flow_manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["run_id"], second.name)
+
+    def test_flow_finalizer_forces_local_tts_and_restores_environment(self):
+        class FakeProducer:
+            def render_reel(self, concept, reel_dir, asset_ids, history_asset_ids):
+                self.seen = (os.environ.get("BSK_TTS_PROVIDER"), os.environ.get("REQUIRE_AI_VIDEO"))
+                return {"ok": True}
+
+        fake = FakeProducer()
+        with patch.dict(os.environ, {"BSK_TTS_PROVIDER": "gemini", "REQUIRE_AI_VIDEO": "0"}):
+            result = render_flow_reel(fake, {}, Path("unused"))
+            self.assertEqual(result, {"ok": True})
+            self.assertEqual(fake.seen, ("local", "1"))
+            self.assertEqual(os.environ.get("BSK_TTS_PROVIDER"), "gemini")
+            self.assertEqual(os.environ.get("REQUIRE_AI_VIDEO"), "0")
+
+    def test_validate_rejects_clip_directory_traversal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_dir = Path(temp)
+            (run_dir / "flow_manifest.json").write_text(json.dumps({
+                "reel_id": "reel_test", "expected_scene_count": 1, "clips_directory": "../outside"
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "inside the current run folder"):
+                validate_clips(run_dir)
 
     def test_validate_refuses_missing_scene_without_partial_pass(self):
         with tempfile.TemporaryDirectory() as temp:

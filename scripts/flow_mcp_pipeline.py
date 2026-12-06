@@ -63,9 +63,14 @@ def choose_reel(state: dict[str, Any], reel_id: str | None) -> dict[str, Any]:
     if not isinstance(concept, dict) or not isinstance(concept.get("beats"), list) or not concept["beats"]:
         raise RuntimeError("Selected Reel does not contain a complete concept/beats manifest.")
     for index, beat in enumerate(concept["beats"], 1):
+        if not isinstance(beat, dict):
+            raise RuntimeError(f"Scene {index} must be a JSON object.")
         prompt = str(beat.get("video_prompt", "")).strip()
+        voiceover = str(beat.get("voiceover", "")).strip()
         if len(prompt) < 45:
             raise RuntimeError(f"Scene {index} is missing a sufficiently detailed video_prompt.")
+        if not voiceover:
+            raise RuntimeError(f"Scene {index} is missing Hindi voiceover text.")
     return reel
 
 
@@ -95,8 +100,16 @@ def export_prompts(pending_path: Path, reel_id: str | None, output_root: Path) -
     resolved_id = str(reel.get("reel_id", "")).strip()
     if not resolved_id or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for ch in resolved_id):
         raise RuntimeError("Reel ID contains unsafe path characters.")
-    run_dir = output_root / resolved_id
-    run_dir.mkdir(parents=True, exist_ok=True)
+    # Every attempt gets a fresh folder. Never let a previous attempt's clips satisfy
+    # a later run's scene checks after the user retries preparation.
+    stamp = datetime.now(TZ).strftime("%Y%m%d_%H%M%S")
+    run_id = f"{resolved_id}_{stamp}"
+    run_dir = output_root / run_id
+    suffix = 2
+    while run_dir.exists():
+        run_dir = output_root / f"{run_id}_{suffix}"
+        suffix += 1
+    run_dir.mkdir(parents=True, exist_ok=False)
     prompt_dir = run_dir / "prompts"
     prompt_dir.mkdir(parents=True, exist_ok=True)
 
@@ -120,6 +133,7 @@ def export_prompts(pending_path: Path, reel_id: str | None, output_root: Path) -
         "source_job_id": state.get("job_id"),
         "source_state": state.get("status"),
         "reel_id": resolved_id,
+        "run_id": run_dir.name,
         "title": concept.get("title", reel.get("title", "")),
         "planned_publish_at": reel.get("planned_publish_at") or concept.get("planned_publish_at"),
         "aspect_ratio": "9:16",
@@ -140,7 +154,7 @@ def export_prompts(pending_path: Path, reel_id: str | None, output_root: Path) -
         "Generate each scene using its matching prompt file. Inspect controls first; prepare, check displayed cost, "
         "then obtain one explicit owner approval for the itemized six-scene batch before submitting. "
         "Download each completed video to flow_clips/scene_XX.mp4. Do not commit this output folder. "
-        "After all scenes are downloaded, run scripts/BSK-Flow.ps1 status and then finalize.\\n",
+        "After every scene is downloaded, the local agent automatically validates the clips and runs finalization.\n",
         encoding="utf-8",
     )
     (run_dir / "FLOW_MCP_TASK.md").write_text(
@@ -148,14 +162,16 @@ def export_prompts(pending_path: Path, reel_id: str | None, output_root: Path) -
         "" + "\n" +
         "Work only in the local, trusted desktop session with the configured google_flow MCP server. Never use GitHub Actions or a hosted runner to impersonate the owner's browser." + "\n" +
         "" + "\n" +
-        "1. Read flow_manifest.json and every prompt under prompts/. Confirm six scenes and the required 9:16 vertical output." + "\n" +
+        f"1. Read flow_manifest.json and every prompt under prompts/. Confirm {len(scenes)} scenes and the required 9:16 vertical output." + "\n" +
         "2. Call the MCP health check and inspect the available tools. If login is required, start the visible-browser login flow and stop while the owner signs in. Never ask for or handle passwords, OTPs or cookies." + "\n" +
         "3. Create or open one Flow project for this Reel. Inspect the current Flow UI and choose a model that is actually available today; do not hard-code retired model names. Keep the visual style expressive, genuinely animated 3D with consistent adult characters, faces, clothing, props and home layout." + "\n" +
-        "4. Prepare all six scene jobs from their exact prompt files. Use the same project and visual bible. If the discovered MCP tools support verified reference-image binding, use a clean frame from Scene 1 as a reference for later scenes and confirm the binding; otherwise rely on the written visual bible and report that references were not bound." + "\n" +
-        "5. Before any submission, inspect the displayed credit cost for every prepared scene and show the owner the model, duration, resolution, per-scene cost and total batch cost. Do not submit until the owner explicitly approves that exact six-scene batch and total. A previous general request to build the pipeline is not credit-spend approval." + "\n" +
-        "6. After approval only, submit the six prepared jobs. Record each job ID. Poll or resume existing jobs; if a state is ambiguous, inspect it before considering a retry. Never duplicate a submission just because polling timed out." + "\n" +
-        "7. Download the six finished videos into flow_clips/scene_01.mp4 through scene_06.mp4. Verify every download is complete and belongs to the expected scene. Do not substitute still images or missing scenes." + "\n" +
-        "8. Stop after download and report exact paths/status. The owner will run scripts/BSK-Flow.ps1 status and scripts/BSK-Flow.ps1 finalize. Never publish to Facebook or Instagram." + "\n" +
+        f"4. Prepare all {len(scenes)} scene jobs from their exact prompt files. Use the same project and visual bible. If the discovered MCP tools support verified reference-image binding, use a clean frame from Scene 1 as a reference for later scenes and confirm the binding; otherwise rely on the written visual bible and report that references were not bound." + "\n" +
+        f"5. Before any submission, inspect the displayed credit cost for every prepared scene and show the owner the model, duration, resolution, per-scene cost and total batch cost. Do not submit until the owner explicitly approves that exact {len(scenes)}-scene batch and total. A previous general request to build the pipeline is not credit-spend approval." + "\n" +
+        f"6. After approval only, submit the {len(scenes)} prepared jobs. Record each job ID. Poll or resume existing jobs; if a state is ambiguous, inspect it before considering a retry. Never duplicate a submission just because polling timed out." + "\n" +
+        f"7. Download all {len(scenes)} finished videos into flow_clips/scene_01.mp4 through scene_{len(scenes):02d}.mp4. Verify every download is complete and belongs to the expected scene. Do not substitute still images or missing scenes." + "\n" +
+        f"8. After all scenes are downloaded, run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" validate-clips --run-dir \"{run_dir.resolve()}\". Stop if validation fails; do not rename, replace or reuse another run's clips." + "\n" +
+        f"9. If clip validation passes, run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" finalize --run-dir \"{run_dir.resolve()}\". This uses local CPU Hindi TTS and performs post-production, technical QA, motion QA and the private review-kit build. Do not invoke paid APIs." + "\n" +
+        "10. Inspect flow_finalize_report.json, quality_report.json, publish.txt and qa_frames/. Report every passed, pending and failed check honestly. Stop with the private review kit path; Never publish to Facebook or Instagram." + "\n" +
         "" + "\n" +
         "If the UI, model, account, credits or tool schema differs from expectation, stop safely and report the mismatch. Do not guess UI indexes or invent success." + "\n",
         encoding="utf-8",
@@ -206,7 +222,25 @@ def validate_clips(run_dir: Path) -> list[dict[str, Any]]:
     count = int(manifest.get("expected_scene_count", 0))
     if count < 1:
         raise RuntimeError("Manifest has no expected scene count.")
-    clips_dir = run_dir / str(manifest.get("clips_directory", "flow_clips"))
+    clips_value = Path(str(manifest.get("clips_directory", "flow_clips")))
+    if clips_value.is_absolute() or ".." in clips_value.parts:
+        raise RuntimeError("Manifest clips_directory must stay inside the current run folder.")
+    clips_dir = (run_dir / clips_value).resolve()
+    try:
+        clips_dir.relative_to(run_dir.resolve())
+    except ValueError as exc:
+        raise RuntimeError("Manifest clips_directory escapes the current run folder.") from exc
+    concept = manifest.get("concept")
+    if isinstance(concept, dict):
+        beats = concept.get("beats")
+        if not isinstance(beats, list) or len(beats) != count:
+            raise RuntimeError(
+                f"Manifest scene count ({count}) does not match its story beats "
+                f"({len(beats) if isinstance(beats, list) else 'invalid'})."
+            )
+    run_id = manifest.get("run_id")
+    if run_id and run_id != run_dir.name:
+        raise RuntimeError("Run folder does not match the run_id recorded in its manifest.")
     rows = []
     for index in range(1, count + 1):
         path = clips_dir / f"scene_{index:02d}.mp4"
@@ -225,6 +259,25 @@ def validate_clips(run_dir: Path) -> list[dict[str, Any]]:
     )
     print(f"FLOW_CLIP_VALIDATION=passed scenes={len(rows)}")
     return rows
+
+
+def render_flow_reel(producer_module: Any, concept: dict[str, Any], reel_dir: Path) -> dict[str, Any]:
+    """Render Flow clips with local CPU TTS and strict AI-video mode, restoring env afterwards."""
+    previous_tts = os.environ.get("BSK_TTS_PROVIDER")
+    previous_ai = os.environ.get("REQUIRE_AI_VIDEO")
+    os.environ["BSK_TTS_PROVIDER"] = "local"
+    os.environ["REQUIRE_AI_VIDEO"] = "1"
+    try:
+        return producer_module.render_reel(concept, reel_dir, set(), set())
+    finally:
+        if previous_tts is None:
+            os.environ.pop("BSK_TTS_PROVIDER", None)
+        else:
+            os.environ["BSK_TTS_PROVIDER"] = previous_tts
+        if previous_ai is None:
+            os.environ.pop("REQUIRE_AI_VIDEO", None)
+        else:
+            os.environ["REQUIRE_AI_VIDEO"] = previous_ai
 
 
 def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = None) -> Path:
@@ -257,6 +310,10 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
     concept = manifest.get("concept")
     if not isinstance(concept, dict) or not isinstance(concept.get("beats"), list):
         raise RuntimeError("Manifest has no valid story concept.")
+    if len(concept["beats"]) != int(manifest["expected_scene_count"]):
+        raise RuntimeError("Story beat count does not match the validated Flow scene count.")
+    if manifest.get("run_id") and manifest["run_id"] != run_dir.name:
+        raise RuntimeError("Refusing to finalize clips from a different run folder.")
     concept["video_generation_provider"] = "Google Flow (owner account / subscription credits)"
     reel_dir = run_dir.resolve()
     ai_dir = reel_dir / "ai_clips"
@@ -267,15 +324,7 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
         target = ai_dir / f"scene_{index:02d}.mp4"
         shutil.copy2(source, target)
 
-    previous = os.environ.get("REQUIRE_AI_VIDEO")
-    os.environ["REQUIRE_AI_VIDEO"] = "1"
-    try:
-        build = producer.render_reel(concept, reel_dir, set(), set())
-    finally:
-        if previous is None:
-            os.environ.pop("REQUIRE_AI_VIDEO", None)
-        else:
-            os.environ["REQUIRE_AI_VIDEO"] = previous
+    build = render_flow_reel(producer, concept, reel_dir)
 
     visual = build.get("technical", {}).get("rendered_frame_visual_qa", {})
     technical = build.get("technical", {})
