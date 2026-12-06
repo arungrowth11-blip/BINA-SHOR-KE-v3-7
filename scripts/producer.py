@@ -1193,7 +1193,15 @@ def ensure_tts_wav(text: str, destination: Path, voice_direction: str | None = N
     The repository-wide cache is restored by GitHub Actions so transient finalization
     retries do not regenerate identical voice lines and burn additional free-tier quota.
     """
-    cache_material = text + "\n[voice_direction=" + (voice_direction or "") + "]"
+    requested_provider = os.getenv("BSK_TTS_PROVIDER", "auto").strip().lower()
+    effective_provider = (
+        "gemini" if requested_provider == "gemini" or (requested_provider == "auto" and GEMINI_API_KEY)
+        else "local"
+    )
+    cache_material = (
+        text + "\n[voice_direction=" + (voice_direction or "") + "]"
+        + "\n[tts_provider=" + effective_provider + "]"
+    )
     digest = hashlib.sha256(cache_material.encode("utf-8")).hexdigest()
     sidecar_suffix = ".wav.sha256"
     cached_audio = TTS_CACHE_DIR / f"{digest}.wav"
@@ -1404,6 +1412,15 @@ def visual_qa(video_path: Path, reel_dir: Path, duration: float, segment_duratio
             frame_paths.append(frame)
     if len(frame_paths) < 2:
         return {"status": "not_completed", "reason": "Could not extract enough frames for automated visual QA.", "human_review_required": True}
+    if not GEMINI_API_KEY:
+        log("Visual AI QA skipped: GEMINI_API_KEY is not configured locally; sampled frames are retained for owner review.")
+        return {
+            "status": "not_configured",
+            "reason": "No local Gemini visual-QA credential is configured. No external visual request was attempted.",
+            "sampled_frame_count": len(frame_paths),
+            "frame_directory": str(frames_dir),
+            "human_review_required": True,
+        }
     try:
         result = gemini_json_with_images(
             "You are a visual quality-control editor for a premium Hindi vertical Reel. Evaluate only the supplied rendered frames; do not infer unseen frames. Return JSON only.",
