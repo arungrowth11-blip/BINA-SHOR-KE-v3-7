@@ -52,6 +52,16 @@ class FlowMcpPipelineTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             choose_reel({"reels": [sample_reel(), sample_reel()]}, None)
 
+    def test_default_flow_manifest_is_loadable_and_has_complete_narration_subtitles(self):
+        state = json.loads(DEFAULT_STORY_MANIFEST.read_text(encoding="utf-8"))
+        reel = choose_reel(state, None)
+        self.assertEqual(reel["reel_id"], "bsk_v4_left_spoon_01")
+        beats = reel["concept"]["beats"]
+        self.assertEqual(len(beats), 6)
+        for beat in beats:
+            self.assertTrue(beat["voiceover"].strip())
+            self.assertEqual(beat["screen_text"].strip(), beat["voiceover"].strip())
+
     def test_reel_id_path_traversal_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
