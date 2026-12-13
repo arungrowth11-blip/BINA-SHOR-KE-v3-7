@@ -13,7 +13,7 @@
 - Use `python scripts/flow_mcp_pipeline.py export-prompts` to prepare prompts from `data/flow_story_manifest.json`.
 - Follow `docs/FLOW_MCP_MIGRATION_HINDI.md`. Inspect the live Flow UI; never invent button or textbox indexes.
 - Never handle owner passwords, OTPs, recovery codes, cookies or browser profiles.
-- Prepare and itemise all scene costs. One explicit approval authorises only the exact prepared batch; changed settings or price invalidate approval. No hidden retakes, replacements or duplicate submissions.
+- Prepare and itemise all scene costs. One explicit approval authorises only the exact prepared batch; changed settings or price invalidate approval. After approval, call the MCP tool `flow_submit_generation` only for those approved jobs. No hidden retakes, replacements or duplicate submissions.
 - Verify the current model, resolution, duration and credit cost in the visible UI; do not hard-code retired model names.
 
 ## Reel requirements
@@ -26,7 +26,7 @@
 - Validate and finalize only through `flow_mcp_pipeline.py`. Missing/corrupt/short/wrong-ratio scenes or failed technical/motion QA block the review kit.
 - Visual-AI/ASR outages are pending human review, never passes. Require owner to watch every scene and listen to the complete narration.
 - Keep generated media under ignored `output/`; never commit credentials, browser profiles, cookies, TTS weights or local MCP state.
-- Private review kit only. Facebook/Instagram publishing is manual and owner-approved. No auto-publishing or paid API fallback.
+- Private review kit only. Facebook/Instagram publishing remains manual and owner-approved; never publish from a GitHub workflow. No auto-publishing or paid API fallback.
 
 ## Creator growth
 - Target cadence: two main Reels/week plus one optional experiment.
