@@ -106,10 +106,11 @@ class WorkflowConfigTests(unittest.TestCase):
         self.assertIn('उसने छतरी टाँगी, मगर कमरा चुप रहा।', pipeline)
         self.assertIn("'new_kaggle_gpu_dispatch': False", pipeline)
 
-    def test_telegram_feedback_sync_runs_independently_of_gpu_batches(self):
+    def test_telegram_feedback_sync_is_manual_only_to_save_runner_minutes(self):
         body = (ROOT / '.github' / 'workflows' / 'telegram-feedback-sync.yml').read_text(encoding='utf-8')
-        self.assertIn('cron: "17 */6 * * *"', body)
-        self.assertIn('timezone: "Asia/Kolkata"', body)
+        self.assertIn('workflow_dispatch:', body)
+        self.assertNotIn('schedule:', body)
+        self.assertNotIn('cron:', body)
         self.assertIn('TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}', body)
         self.assertIn('scripts/telegram_feedback_sync.py', body)
         self.assertIn('data/telegram_state.json data/history.json data/performance_log.csv', body)
