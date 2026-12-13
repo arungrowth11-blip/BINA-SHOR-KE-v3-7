@@ -1,32 +1,43 @@
 # BINA SHOR KE production-agent instructions
 
+## Source of truth
+- Brand/editorial rules: `docs/CREATOR_OPERATING_SYSTEM_V4.md` and `data/creator_brand.json`.
+- Active Google Flow story: `data/flow_story_manifest.json`.
+- Legacy Wan2.2/Kaggle job state: `data/pending_gpu_job.json`; do not use it for normal Flow prompt export.
+- Performance metrics: `data/performance_log.csv`.
+
 ## Production route (current primary)
-- Use the local Google Flow Browser MCP server as the primary source of scene video.
-- Do not dispatch Wan2.2/Kaggle automatically. The old Wan2.2/Kaggle workflows are legacy/manual fallback only.
-- The MCP server is local and requires a visible Chrome/Edge window. It cannot be run in a GitHub-hosted runner.
-- Use python scripts/flow_mcp_pipeline.py export-prompts to prepare the scene prompt pack from data/pending_gpu_job.json.
-- Follow docs/FLOW_MCP_MIGRATION_HINDI.md for the exact Flow tool sequence. Inspect the Flow UI before filling controls. Never invent button or textbox indexes.
-- Never sign in for the owner. Never request, read, type, store, or transmit Google passwords, OTPs, recovery codes, cookies, or browser profiles.
-- Credit safety: preparing a generation does not spend credits. Prepare and itemize all six scene costs from the live UI, then obtain one explicit owner approval for the exact model/settings and total six-scene batch. That batch approval authorizes those six submissions only; no hidden retakes or replacements. Never submit if the displayed cost changes. A general architecture approval is not credit-spend approval. After explicit approval, call flow_submit_generation with userApprovedCreditSpend=true for the approved prepared jobs only. Before resubmitting, inspect the saved job state to avoid duplicate charges.
-- Prefer currently available supported Flow models. Do not select models announced for retirement. Verify the visible model name and cost in the Flow UI before submission.
+- Use the local Google Flow Browser MCP server as the primary scene-generation route.
+- Do not dispatch Wan2.2/Kaggle automatically. Old workflows are manual-only legacy recovery.
+- The MCP server requires a visible local Chrome/Edge window; it cannot run in a GitHub-hosted runner.
+- Use `python scripts/flow_mcp_pipeline.py export-prompts` to prepare prompts from `data/flow_story_manifest.json`.
+- Follow `docs/FLOW_MCP_MIGRATION_HINDI.md`. Inspect the live Flow UI; never invent button or textbox indexes.
+- Never handle owner passwords, OTPs, recovery codes, cookies or browser profiles.
+- Prepare and itemise all scene costs. One explicit approval authorises only the exact prepared batch; changed settings or price invalidate approval. After approval, call the MCP tool `flow_submit_generation` only for those approved jobs. No hidden retakes, replacements or duplicate submissions.
+- Verify the current model, resolution, duration and credit cost in the visible UI; do not hard-code retired model names.
 
 ## Reel requirements
-- Vertical 9:16, six separately generated story beats unless the approved story manifest says otherwise.
-- Preserve character identity, age, face, clothing, props, lighting, room layout and visual bible across all scenes. Use real reference assets when available; never imply references were bound when they were not.
-- Premium expressive 3D stylized-realistic animation, clear body acting, visible movement and cinematic camera motion. Do not replace video with still-image slides, parallax or static camera pans.
-- No model-generated text, captions, logos or watermarks in source clips. BINA SHOR KE wordmark, Devanagari subtitles, editorial overlays and cover are added in post.
-- Generate clean visual clips; narration, soundtrack and final sound mix are handled in the BSK post-production stage. Preserve any owner-supplied music unchanged unless asked otherwise.
-- Import clips only through flow_mcp_pipeline.py validate-clips and finalize. Never silently substitute missing scenes.
-- Finalization must pass ffprobe technical checks and the full-video motion scan. A critical visual warning, corrupted file or missing scene blocks the review kit. A visual-AI provider outage or ASR outage is not a pass: it must be labelled as pending human review, and the review kit must require the owner to watch every scene and listen to the complete Hindi narration before publishing.
-- Keep the output and source clips under ignored output/. Do not commit generated videos, credentials, browser profiles, Flow cookies or local MCP state.
-- Deliver only a private owner review kit. Facebook/Instagram publishing remains manual and requires owner approval. Never auto-publish.
-- No paid API fallback, no unverified quota assumptions, and no claims that a render succeeded until files and QA reports prove it.
+- Vertical 9:16; six separate story beats unless the approved manifest says otherwise.
+- Preserve character identity, age, face, clothing, props, lighting, room layout and visual bible across scenes. Never claim reference-image binding unless confirmed.
+- Premium expressive 3D stylised-realistic animation with body acting, visible movement and cinematic camera motion. No still slides, parallax-only clips or static camera pans.
+- No generated text, subtitles, logos or watermarks in source clips. Add wordmark, Devanagari subtitles, overlays and cover in post.
+- Every spoken narration line must appear fully in readable subtitles. If a manifest contains `screen_text`, it must represent the complete narration line, not a shortened paraphrase.
+- Preserve owner-supplied music. Use licensed/authorised audio; do not rip tracks or copy complete copyrighted lyrics.
+- Validate and finalize only through `flow_mcp_pipeline.py`. Missing/corrupt/short/wrong-ratio scenes or failed technical/motion QA block the review kit.
+- Visual-AI/ASR outages are pending human review, never passes. Require owner to watch every scene and listen to the complete narration.
+- Keep generated media under ignored `output/`; never commit credentials, browser profiles, cookies, TTS weights or local MCP state.
+- Private review kit only. Facebook/Instagram publishing remains manual and owner-approved; never publish from a GitHub workflow. No auto-publishing. No paid API fallback.
+
+## Creator growth
+- Target cadence: two main Reels/week plus one optional experiment.
+- Use the editorial mix and anti-repeat policy in `docs/CREATOR_OPERATING_SYSTEM_V4.md`.
+- Every candidate needs caption, hashtags, IST posting recommendation, one engagement prompt and audio provenance.
+- Record actual insights in `data/performance_log.csv`; do not infer missing numbers.
 
 ## Operating mode
-The owner prefers one consolidated production path and minimal manual steps. Automate preparation, prompt continuity, integrity checks, editing and review-kit generation. Only pause for unavoidable owner actions: Google sign-in, checking their own available Flow credits/access, and explicit approval for credit-consuming submission.
+Automate preparation, prompt continuity, integrity checks, editing and review. Pause only for unavoidable owner actions: visible Google sign-in, exact Flow credit approval, complete phone playback and publish approval.
 
-
-## Local Hindi voice fallback
-- If GEMINI_API_KEY is absent or Gemini TTS exhausts its bounded retries, use the installed Indus Pocket-TTS CPU model. Do not silently substitute another hosted API.
-- The current Indus model uses one female voice (Inaya), does not support emotion/style tags or voice cloning, and is weaker on ornate/literary wording. Preserve conversational Hindi and require human listening.
-- Model weights require CC-BY-4.0 attribution. See docs/THIRD_PARTY_NOTICES.md.
+## Local Hindi voice
+- Flow finalization uses installed Indus Pocket-TTS CPU model (Inaya) when Gemini TTS is unavailable/disabled. Do not silently substitute a hosted paid API.
+- The single voice profile is weaker on ornate Hindi; keep lines conversational and require human listening.
+- Model weights require CC-BY-4.0 attribution; see `docs/THIRD_PARTY_NOTICES.md`.

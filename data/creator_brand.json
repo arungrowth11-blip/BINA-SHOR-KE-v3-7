@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "brand_name": "BINA SHOR KE",
+  "umbrella_series": "THE UNSAID CINEMA",
+  "tagline": "Some feelings deserve a film.",
+  "positioning": "Hindi-first cinematic micro-stories about emotions, choices and relationships people rarely say aloud.",
+  "audience": {
+    "primary_market": "India",
+    "primary_language": "Hindi",
+    "expansion_languages": [
+      "Punjabi",
+      "Urdu"
+    ]
+  },
+  "cadence": {
+    "main_reels_per_week": 2,
+    "optional_experimental_reels_per_week": 1,
+    "typical_story_duration_seconds": [
+      30,
+      45
+    ],
+    "timezone": "Asia/Kolkata"
+  },
+  "editorial_mix_percent": {
+    "human_micro_stories": 60,
+    "cinematic_moments": 25,
+    "everyday_insight": 15
+  },
+  "visual_identity": {
+    "primary_route": "Google Flow Browser MCP",
+    "default_style": "expressive cinematic stylised-realistic 3D animation",
+    "aspect_ratio": "9:16",
+    "visible_motion_required": true,
+    "character_continuity_required": true,
+    "wordmark": "BINA SHOR KE",
+    "wordmark_stage": "post-production"
+  },
+  "audio_policy": {
+    "subtitle_every_spoken_narration_line": true,
+    "preserve_owner_supplied_audio": true,
+    "use_licensed_platform_music_where_available": true,
+    "never_rip_audio": true,
+    "never_claim_embedded_audio_without_file_verification": true,
+    "paid_fallback_allowed": false
+  },
+  "publishing": {
+    "facebook_page": "Bina Shor Ke",
+    "instagram_handle": "rudra_20172012",
+    "surface": "Meta Business Suite",
+    "owner_review_required": true,
+    "github_auto_publish": false
+  },
+  "growth_metrics": [
+    "views",
+    "reach",
+    "average_watch_time_seconds",
+    "completion_rate_percent",
+    "shares",
+    "saves",
+    "comments",
+    "profile_visits",
+    "new_follows",
+    "new_follows_per_1000_views"
+  ],
+  "gates": [
+    "vertical_9_16",
+    "all_scenes_present",
+    "genuine_motion",
+    "character_and_prop_continuity",
+    "complete_legible_subtitles",
+    "brand_wordmark",
+    "technical_and_motion_qa",
+    "full_phone_playback",
+    "owner_publish_approval"
+  ]
+}

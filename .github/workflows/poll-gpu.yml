@@ -1,4 +1,4 @@
-name: BINA SHOR KE — GPU Poll, Final Edit, QA and Telegram
+name: LEGACY — BINA SHOR KE Kaggle Poll, Final Edit and QA (manual only)
 
 on:
   workflow_dispatch:
@@ -20,9 +20,6 @@ on:
           - "resume-checkpoint"
           - "resolve-dispatch-running"
           - "resolve-dispatch-not-started"
-  schedule:
-    - cron: "0 */2 * * *"
-      timezone: "Asia/Kolkata"
 
 permissions:
   contents: write
@@ -59,7 +56,7 @@ jobs:
       BSK_ASR_MODEL: large-v3-turbo
       HF_HOME: ~/.cache/huggingface
     steps:
-      - name: Checkout private repository
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0

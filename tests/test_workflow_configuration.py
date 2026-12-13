@@ -26,6 +26,16 @@ class WorkflowConfigTests(unittest.TestCase):
         self.assertIn('No paid API fallback', instructions)
         self.assertIn('Facebook/Instagram publishing', instructions)
 
+    def test_recurring_gpu_and_telegram_workflows_are_manual_only(self):
+        poll = (ROOT / '.github' / 'workflows' / 'poll-gpu.yml').read_text(encoding='utf-8')
+        telegram = (ROOT / '.github' / 'workflows' / 'telegram-feedback-sync.yml').read_text(encoding='utf-8')
+        self.assertIn('workflow_dispatch:', poll)
+        self.assertIn('workflow_dispatch:', telegram)
+        self.assertNotIn('schedule:', poll)
+        self.assertNotIn('cron:', poll)
+        self.assertNotIn('schedule:', telegram)
+        self.assertNotIn('cron:', telegram)
+
     def test_optional_provider_secrets_and_cloudflare_model_are_yaml_safe(self):
         for name in ("weekly-factory.yml", "poll-gpu.yml"):
             body = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
@@ -106,10 +116,11 @@ class WorkflowConfigTests(unittest.TestCase):
         self.assertIn('उसने छतरी टाँगी, मगर कमरा चुप रहा।', pipeline)
         self.assertIn("'new_kaggle_gpu_dispatch': False", pipeline)
 
-    def test_telegram_feedback_sync_runs_independently_of_gpu_batches(self):
+    def test_telegram_feedback_sync_is_manual_only_to_save_runner_minutes(self):
         body = (ROOT / '.github' / 'workflows' / 'telegram-feedback-sync.yml').read_text(encoding='utf-8')
-        self.assertIn('cron: "17 */6 * * *"', body)
-        self.assertIn('timezone: "Asia/Kolkata"', body)
+        self.assertIn('workflow_dispatch:', body)
+        self.assertNotIn('schedule:', body)
+        self.assertNotIn('cron:', body)
         self.assertIn('TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}', body)
         self.assertIn('scripts/telegram_feedback_sync.py', body)
         self.assertIn('data/telegram_state.json data/history.json data/performance_log.csv', body)

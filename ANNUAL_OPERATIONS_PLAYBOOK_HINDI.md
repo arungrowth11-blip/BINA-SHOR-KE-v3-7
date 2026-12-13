@@ -1,42 +1,57 @@
-# BINA SHOR KE — साल भर चलाने का Operations Playbook
+# BINA SHOR KE — v4 साप्ताहिक और मासिक संचालन Playbook
+
+यह वर्तमान Google Flow-first operating plan है। पुराने Wan2.2/Kaggle steps केवल manual legacy recovery के लिए हैं; सामान्य Reel production में उनका उपयोग न करें.
 
 ## हर सप्ताह
-1. शनिवार की Director workflow से पहले देखें कि कोई पुराना GPU batch pending नहीं है।
-2. शुरुआत में `plan-one` ही चलाएँ। पहला live one-Reel benchmark और फोन पर पूरी समीक्षा पास होने के बाद ही `plan-week` की अनुमति दें।
-3. Telegram में आया हर Reel पूरा देखें और सुनें। खराब motion, चेहरा/हाथ/सामान बदलना, टूटे subtitles, गलत उच्चारण, कमजोर hook/payoff या बनावटी भावुकता हो तो publish न करें।
-4. Telegram में `/approve title=Exact Title` भेजें; खराब हो तो `/reject title=Exact Title`। Approved Reel को Facebook पर manually upload करें, फिर `/published` और करीब 24 घंटे बाद वास्तविक `/insights` भरें।
+
+1. ChatGPT के साथ current trend/audio signals research करें; trend को copy करने के बजाय अपने story concept में ढालें.
+2. `data/history.json` और published archive देखकर title, premise, hook, quote, song, pose, outfit, prop और visual composition repeat न होने दें.
+3. दो मुख्य Reels का plan बनाएँ; तीसरी केवल optional experiment हो.
+4. `data/flow_story_manifest.json` में story, six beats, full narration subtitle, visual bible, caption, hashtags और proposed IST slot तैयार करें.
+5. Windows पर `scripts/BSK-Flow.ps1 start` चलाकर prompt package बनाएँ.
+6. Visible Google Flow UI में model/settings/scene costs inspect करें. Exact whole-batch cost पर एक owner approval के बाद ही generation submit करें.
+7. सारे clips उसी run directory में download करें; validate और finalize चलाएँ.
+8. पूरी Reel फोन पर देखें: face/character continuity, believable motion, Hindi pronunciation, subtitle completeness, BINA SHOR KE branding, cover और audio mix.
+9. Defect हो तो reject करें. Review kit को published Reel न मानें.
+10. Owner Meta Business Suite से **Bina Shor Ke** Facebook Page और **rudra_20172012** Instagram दोनों पर publish करे. फिर `data/performance_log.csv` में actual post data दर्ज करें.
+
+## हर Reel के metrics
+
+लगभग 24 घंटे पर और फिर उपलब्ध होने पर 7 दिन पर दर्ज करें:
+- views और reach;
+- average watch time और completion rate;
+- shares, saves और comments;
+- profile visits और new follows;
+- follows per 1,000 views;
+- platform और posting time.
+
+एक Reel से निष्कर्ष न निकालें. Posting-time strategy बदलने से पहले प्रत्येक time window के कम-से-कम पाँच measured posts compare करें.
 
 ## हर महीने
-- Scheduled poll पहले lightweight Kaggle status check करता है; GPU active होने पर full media/ASR dependencies install नहीं होतीं। Terminal status पर ही finalizer चलता है।
-- GitHub → Actions → quality-gates में latest result देखें।
-- Dependabot PR को merge करने से पहले tests और release notes पढ़ें। किसी model/runtime update के बाद पहले plan-one ही चलाएँ।
-- Gemini, Groq, Mistral और Kaggle के वास्तविक account limits देखें। Quota खत्म हो तो रुकें; paid plan न चालू करें।
-- `data/history.json`, `data/performance_log.csv`, `data/telegram_state.json` और `data/toolchain_lock.json` की private backup रखें।
-- कम से कम 5 measured Reels वाले groups के बिना audience strategy न बदलें। एक experimentation slot हमेशा रखें।
 
-## हर तीन महीने
-- Meta की current original-content और AI disclosure policy देखें।
-- Video, TTS, quantized model, ComfyUI nodes और font/source licenses दोबारा जाँचें।
-- GitHub repository collaborators, Actions permissions, secrets और data backup की जाँच करें।
-- अगर current Wan quality/runtime गिरा हो, अलग branch पर 10 fixed prompts के साथ HunyuanVideo-1.5 का controlled test करें। Base workflow को उसी दिन न बदलें।
-- Indic-Speak/Indic Parler जैसे TTS विकल्पों को कम से कम 20 real Hindi scripts पर सुनकर compare करें; सिर्फ़ benchmark score के आधार पर voice न बदलें।
+- `data/history.json` और `data/performance_log.csv` में duplicate/missing entries जाँचें.
+- GitHub Actions → quality-gates में latest CI result देखें.
+- Open PRs केवल current Flow route, security या tested maintenance से जुड़े हों; पुराने abandoned prototypes को current pipeline न समझें.
+- Google Flow model availability और live credit price हर batch के समय देखें; पुराना price estimate उपयोग न करें.
+- Free provider quota खत्म हो तो वहीं रुकें. Paid fallback enable न करें.
+- Public repository में API keys, passwords, OTPs, browser cookies/profiles, downloaded model weights या generated MP4 commit न करें.
 
-## Failure पर
-- अगर सिर्फ़ narration/video timing पर Reel reject हुई हो, तो GPU output COMPLETE होने की पुष्टि के बाद `rebuild-rejected-timing` एक बार चलाएँ। यह पुराने scenes reuse करता है; visual defect या missing/short scene पर इसे न चलाएँ।
-- `dispatch_unknown`: Kaggle की private kernel run/version history जाँचें। Run मौजूद है तो poll workflow में `resolve-dispatch-running`; कोई नया run शुरू नहीं हुआ है तभी `resolve-dispatch-not-started`। अंदाज़ से न चुनें।
-- `finalize_failed`: transient issue ठीक करके `retry-finalize` चलाएँ।
-- `qa_rejected`: पुराना output publish न करें और retry-finalize न चलाएँ; नया `plan-one` बनाएँ।
-- GPU/quota failure: duplicate push नहीं; logs देखें और free quota reset/availability का इंतज़ार/manual requalification करें। कोई paid fallback नहीं।
+## Compute discipline
 
-## v3.6 Telegram command reliability
-- अलग lightweight workflow हर 6 घंटे में pinned owner के Telegram commands process करता है, चाहे GPU batch active हो या न हो. इससे `/published` और `/insights` को अगले weekly plan तक रोके रखने की v3.5 कमी दूर होती है.
-- Telegram pending updates 24 घंटे से अधिक नहीं रखता; scheduled runs delay हो सकते हैं, इसलिए आवश्यक command के बाद manual sync भी उपलब्ध है.
-- Bot पर webhook active न रखें; Telegram `getUpdates` और webhook साथ नहीं चल सकते.
+- GPU/Kaggle poller का schedule disabled है; इसे केवल manual legacy recovery में चलाएँ.
+- Telegram feedback sync manual-only है.
+- Quality-gates केवल code changes पर compile/tests/YAML validation करता है.
+- GitHub Actions से Google Flow scene generation या weekly GPU batch dispatch न करें.
+- एक Reel के production/QA pass से पहले weekly batch unlock न करें.
 
-## v3.5 AutoQA और scene recovery
-- हर Reel पर local Whisper ASR narration को script से compare करता है; FFmpeg पूरी video में black/freeze intervals scan करता है; Gemini vision QA हर beat से दो frame sample करता है. इनके outputs advisory signals हैं, human approval का विकल्प नहीं.
-- Kaggle worker per-scene atomic MP4 + SHA-256 manifest रखता है. Failure पर partial output अगर Kaggle से download हो सके तभी private dataset checkpoint बनता है. Hard infrastructure loss में recovery file न मिले तो नया render आवश्यक होगा.
-- Automatic resume का conservative estimate <=4h, manual <=8h और कुल दो resume attempts तक सीमित है.
+## Failure handling
 
-## Premium filter
-**Quality > cadence. Original human insight > twist. Natural Hindi > heavy vocabulary. Consistent brand > random trends.** हर कहानी में अलग lived detail, अलग human contradiction और believable cost होना चाहिए। Ending में दर्शक को अर्थ खुद महसूस हो; कहानी भाषण न बने।
+- Flow UI/model/cost अस्पष्ट हो तो submit न करें; live UI दोबारा inspect करें.
+- Download corrupt/missing हो तो पुरानी run के clips copy न करें.
+- Technical QA या motion QA fail हो तो review kit publish-ready नहीं है.
+- Visual AI या ASR unavailable हो तो result pending human review है, pass नहीं.
+- Credit submission timeout हो तो job state inspect किए बिना retry न करें; duplicate credit charge से बचें.
+
+## Quality standard
+
+**Quality > cadence. Specific human detail > generic twist. Natural Hindi > heavy vocabulary. Character continuity > random visual variety. Verified audio > assumptions. Owner review > automated green status.**
