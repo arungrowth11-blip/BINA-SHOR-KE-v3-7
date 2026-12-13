@@ -26,7 +26,7 @@
 - Validate and finalize only through `flow_mcp_pipeline.py`. Missing/corrupt/short/wrong-ratio scenes or failed technical/motion QA block the review kit.
 - Visual-AI/ASR outages are pending human review, never passes. Require owner to watch every scene and listen to the complete narration.
 - Keep generated media under ignored `output/`; never commit credentials, browser profiles, cookies, TTS weights or local MCP state.
-- Private review kit only. Facebook/Instagram publishing remains manual and owner-approved; never publish from a GitHub workflow. No auto-publishing or paid API fallback.
+- Private review kit only. Facebook/Instagram publishing remains manual and owner-approved; never publish from a GitHub workflow. No auto-publishing. No paid API fallback.
 
 ## Creator growth
 - Target cadence: two main Reels/week plus one optional experiment.
