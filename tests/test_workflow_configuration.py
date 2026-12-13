@@ -26,6 +26,16 @@ class WorkflowConfigTests(unittest.TestCase):
         self.assertIn('No paid API fallback', instructions)
         self.assertIn('Facebook/Instagram publishing', instructions)
 
+    def test_recurring_gpu_and_telegram_workflows_are_manual_only(self):
+        poll = (ROOT / '.github' / 'workflows' / 'poll-gpu.yml').read_text(encoding='utf-8')
+        telegram = (ROOT / '.github' / 'workflows' / 'telegram-feedback-sync.yml').read_text(encoding='utf-8')
+        self.assertIn('workflow_dispatch:', poll)
+        self.assertIn('workflow_dispatch:', telegram)
+        self.assertNotIn('schedule:', poll)
+        self.assertNotIn('cron:', poll)
+        self.assertNotIn('schedule:', telegram)
+        self.assertNotIn('cron:', telegram)
+
     def test_optional_provider_secrets_and_cloudflare_model_are_yaml_safe(self):
         for name in ("weekly-factory.yml", "poll-gpu.yml"):
             body = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
