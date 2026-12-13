@@ -1,10 +1,7 @@
-name: BINA SHOR KE — Telegram Feedback Sync
+name: BINA SHOR KE — Telegram Feedback Sync (manual only)
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "17 */6 * * *"
-      timezone: "Asia/Kolkata"
 
 permissions:
   contents: write
@@ -20,7 +17,7 @@ jobs:
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
     steps:
-      - name: Checkout private repository
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
