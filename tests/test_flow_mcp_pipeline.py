@@ -8,6 +8,7 @@ from unittest.mock import patch
 from pathlib import Path
 
 from scripts.flow_mcp_pipeline import (
+    DEFAULT_STORY_MANIFEST,
     choose_reel,
     compose_scene_prompt,
     export_prompts,
@@ -40,6 +41,11 @@ def sample_reel():
 
 
 class FlowMcpPipelineTests(unittest.TestCase):
+    def test_default_flow_story_source_is_separate_from_legacy_kaggle_state(self):
+        self.assertEqual(DEFAULT_STORY_MANIFEST.name, "flow_story_manifest.json")
+        self.assertNotEqual(DEFAULT_STORY_MANIFEST.name, "pending_gpu_job.json")
+        self.assertTrue(DEFAULT_STORY_MANIFEST.parent.name == "data")
+
     def test_choose_reel_requires_exact_unique_selection(self):
         state = {"reels": [sample_reel()]}
         self.assertEqual(choose_reel(state, None)["reel_id"], "reel_01_test123")
