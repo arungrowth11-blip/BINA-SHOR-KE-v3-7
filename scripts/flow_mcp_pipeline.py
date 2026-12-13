@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 TZ = ZoneInfo("Asia/Kolkata")
-DEFAULT_PENDING = DATA / "pending_gpu_job.json"
+DEFAULT_STORY_MANIFEST = DATA / "flow_story_manifest.json"
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -93,8 +93,8 @@ def compose_scene_prompt(concept: dict[str, Any], beat: dict[str, Any], index: i
     ) if part)
 
 
-def export_prompts(pending_path: Path, reel_id: str | None, output_root: Path) -> Path:
-    state = read_json(pending_path)
+def export_prompts(story_manifest_path: Path, reel_id: str | None, output_root: Path) -> Path:
+    state = read_json(story_manifest_path)
     reel = choose_reel(state, reel_id)
     concept = reel["concept"]
     resolved_id = str(reel.get("reel_id", "")).strip()
@@ -369,7 +369,7 @@ def finalize(run_dir: Path, send_telegram: bool = False, font_dir: str | None = 
     }
     quality["manual_review_required"] = manual_review + [
         "Watch the complete Reel once on a phone before publishing.",
-        "Confirm all four recurring characters, scene continuity, subtitles, branding and final music/audio mix.",
+        "Confirm every recurring character’s identity, scene continuity, subtitles, branding and final music/audio mix.",
     ]
     quality["status"] = "READY_FOR_OWNER_REVIEW_NOT_PUBLISHED"
     (reel_dir / "quality_report.json").write_text(
@@ -417,7 +417,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     export = sub.add_parser("export-prompts")
-    export.add_argument("--pending", type=Path, default=DEFAULT_PENDING)
+    export.add_argument("--story-manifest", "--pending", dest="pending", type=Path, default=DEFAULT_STORY_MANIFEST, help="Standalone Google Flow story manifest (the --pending alias is retained for compatibility).")
     export.add_argument("--reel-id")
     export.add_argument("--output-root", type=Path, default=ROOT / "output" / "google_flow")
     validate = sub.add_parser("validate-clips")
