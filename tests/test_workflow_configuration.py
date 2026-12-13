@@ -7,14 +7,15 @@ ROOT = Path(__file__).resolve().parents[1]
 class WorkflowConfigTests(unittest.TestCase):
     def test_kaggle_fallback_is_manual_only_and_has_no_schedule(self):
         weekly = (ROOT / '.github' / 'workflows' / 'weekly-factory.yml').read_text(encoding='utf-8')
-        launch = (ROOT / '.github' / 'workflows' / 'launch-laddu-reel.yml').read_text(encoding='utf-8')
         self.assertNotIn('schedule:', weekly)
         self.assertNotIn('cron:', weekly)
         self.assertIn('legacy-plan-one', weekly)
         self.assertIn('legacy-plan-week', weekly)
-        self.assertIn('workflow_dispatch:', launch)
-        self.assertIn('confirm_legacy_kaggle', launch)
-        self.assertNotIn('  push:', launch)
+
+    def test_broken_one_off_laddu_launch_workflow_is_removed(self):
+        launch = ROOT / '.github' / 'workflows' / 'launch-laddu-reel.yml'
+        self.assertFalse(launch.exists())
+        self.assertFalse((ROOT / 'data' / 'launch_laddu_reel.json').exists())
 
     def test_google_flow_is_primary_local_mcp_route(self):
         config = (ROOT / '.codex' / 'config.toml').read_text(encoding='utf-8')
