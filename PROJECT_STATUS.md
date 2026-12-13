@@ -1,36 +1,39 @@
-# Project Status — BINA SHOR KE v3.7 P0 Reliability
+# BINA SHOR KE — Current Project Status
 
-**Historical v3.5 baseline:** resilient recovery + automated QA. Current v3.7 release notes follow below. Live production is not certified.
+**Operating line:** Creator Operating System v4 + Google Flow-first production.
 
-- Historical baseline ZIP: `BINA_SHOR_KE_Studio_v3_5_Resilient_AutoQA.zip`
-- Historical v3.5 baseline had 70 offline unit/orchestration tests.
-- Python compile, all 3 GitHub workflow YAML files parse, producer self-test, studio preflight and model-lab CLI checks passed.
-- Lightweight scheduled polling checks Kaggle status before full finalizer setup, skipping media/ASR dependencies while a GPU job remains active.
-- Primary production video model remains Wan2.2 TI2V-5B Q4_K_M GGUF on Kaggle GPU.
-- Gemini remains the currently qualified Hindi TTS and image-based visual reviewer. Groq/Mistral/Cloudflare routing is for text only.
-- Local Whisper large-v3-turbo (CPU int8) checks transcript alignment; FFmpeg scans entire duration for black/frozen intervals; Gemini vision QA samples up to 18 beat-stratified frames. Human full playback and Telegram approve/reject remain required.
-- Kaggle output recovery is best-effort: scenes are locally atomic/checksummed; on failure, if Kaggle exposes the partial outputs, verified scenes are uploaded to a private Kaggle dataset and restored. This is not a guarantee against hard infrastructure loss.
-- Automatic resume budget: <=4h estimated; owner-triggered resume <=8h; maximum two attempts; ambiguous pushes require owner confirmation.
-- HunyuanVideo-1.5, FLUX.1 schnell and Indic-Speak are isolated Model Lab candidates, not weekly workflow dependencies. No model promotion without paired baseline test and rights review.
-- No paid fallback and no automatic Facebook publishing.
-- No live Kaggle GPU, gated-model, API-key or Telegram acceptance test has been performed in this environment.
-- See `FINAL_DEEP_REVIEW_v3.5.md`, `ANNUAL_OPERATIONS_PLAYBOOK_HINDI.md` and `docs/MODEL_LAB_BENCHMARK_HINDI.md`.
+## Source of truth
+- Brand/editorial rules: `docs/CREATOR_OPERATING_SYSTEM_V4.md` and `data/creator_brand.json`.
+- Active Google Flow story input: `data/flow_story_manifest.json`.
+- Flow prompt export, clip validation and finalization: `scripts/flow_mcp_pipeline.py` and `scripts/BSK-Flow.ps1`.
+- Legacy Wan2.2/Kaggle state: `data/pending_gpu_job.json`; do not use it as the Google Flow story source.
+- Performance: `data/performance_log.csv` and `data/history.json`.
 
+## Implemented in source
+- Google Flow Browser MCP is the primary scene-generation route.
+- Each story beat gets its own prompt and shared visual bible.
+- Every attempt gets a fresh output folder; old clips cannot satisfy a new attempt.
+- Clip validation checks integrity, portrait 9:16 dimensions and scene completeness.
+- Finalization uses local CPU Hindi TTS, BINA SHOR KE branding, Devanagari subtitles, technical QA and full-video motion diagnostics.
+- Visual-AI/ASR outages are labelled pending human review, not silently marked passed.
+- Private owner review kit; no Facebook/Instagram auto-publishing.
+- The Creator Operating System defines content mix, anti-repeat rules and growth metrics.
 
-## v3.6 follow-up fix
-A post-release integration review found that Telegram owner commands were only consumed during planning, not during idle periods. A dedicated six-hour scheduled `telegram-feedback-sync.yml` now drains updates independently of GPU activity and commits the private owner cursor/history/performance log. Manual `Run workflow` is available for immediate sync.
+## Compute and cost policy
+- Scheduled Kaggle/GPU polling is disabled.
+- Scheduled Telegram feedback polling is disabled.
+- GitHub Actions quality gates run for code changes only; no GPU or Flow generation.
+- Legacy Wan2.2/Kaggle workflows are manual-only recovery tools.
+- Each Flow batch requires explicit approval of the live model/settings/total credit cost.
+- No paid API fallback, hidden retries or duplicate generation submissions.
 
+## Current editorial pilot
+- **Reel:** बाईं तरफ़ का चम्मच
+- **ID:** `bsk_v4_left_spoon_01`
+- **Scenes:** 6
+- **Editorial status:** `draft_needs_owner_review`; no Flow generation is represented as complete.
+- **Proposed slot:** Tuesday, 15 December 2026, 8:37 PM IST. Test only, not a proven optimum.
+- **Music:** choose licensed audio in Meta after reviewing the rendered cut; no music is claimed as embedded.
 
-## Current release: v3.6
-Use `BINA_SHOR_KE_Studio_v3_6_Continuous_Feedback.zip`. v3.6 corrects the v3.5 Telegram command ingestion gap with an independent six-hour scheduled/manual feedback sync. Offline verification: 74 tests, compile, producer self-test, studio preflight and workflow YAML parse passed. Live account/GPU qualification is still pending.
-
-
-## Current release: v3.7 P0 Reliability
-
-- Corrected generated Kaggle worker manifest injection and added non-empty manifest import integration test.
-- Weekly batch now requires persisted one-Reel QA + complete Telegram delivery + owner `/approve`, in addition to the separate GPU benchmark/time gate.
-- Telegram sync drain and commit steps require the bot token.
-- Empty/unset Kaggle kernel slug safely resolves to the default.
-- New plans are blocked while `gpu_checkpoint_saved` is present.
-- Offline validation: 84 tests passed; compile, producer self-test, studio preflight and all four workflow YAML parses passed.
-- Live account/API/GPU qualification remains pending; do not run `plan-week` until a real `plan-one` is reviewed and approved.
+## Validation boundary
+Historical v3.7 documentation recorded 84 offline tests passing. That does not validate current Google login, live Flow credits, scene generation, Hindi pronunciation or phone playback. The v4 branch must pass the current GitHub quality gate before merge. The first production qualification is one complete Flow Reel with all clips, render and QA passing, followed by owner phone playback. Do not enable weekly batches before that.
