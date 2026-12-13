@@ -36,4 +36,4 @@
 - **Music:** choose licensed audio in Meta after reviewing the rendered cut; no music is claimed as embedded.
 
 ## Validation boundary
-Historical v3.7 documentation recorded 84 offline tests passing. That does not validate current Google login, live Flow credits, scene generation, Hindi pronunciation or phone playback. The v4 branch must pass the current GitHub quality gate before merge. The first production qualification is one complete Flow Reel with all clips, render and QA passing, followed by owner phone playback. Do not enable weekly batches before that.
+v4 was merged to main on 13 December 2026 in squash commit `a58fb78dd13df114401365ceb8222b167623cde8` (PR #33). The latest v4 offline quality run passed 145 tests, Python compilation and workflow YAML validation. This confirms offline source/configuration checks only; it does not validate current Google login, live Flow credits, scene generation, Hindi pronunciation or phone playback. The first production qualification remains one complete Flow Reel with all clips, render and QA passing, followed by owner phone playback. Do not enable weekly batches before that.
