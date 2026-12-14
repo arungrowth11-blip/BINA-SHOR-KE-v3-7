@@ -12,9 +12,9 @@ Repository root में PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 start
 ```
 
-यह Python/Node/FFmpeg/FFprobe और MCP config जाँचता है, जरूरत पर setup चलाता है, local Indus Pocket-TTS WAV smoke test करता है, scripts compile करता है और `data/flow_story_manifest.json` से हर scene के लिए prompt, visual bible और local agent task sheet बनाता है। हर attempt के लिए नया timestamped run folder बनता है; पुराने clips reuse नहीं होते।
+यह Python/Node/FFmpeg/FFprobe और MCP config जाँचता है, जरूरत पर setup चलाता है, scripts compile करता है और `data/flow_story_manifest.json` से हर scene के लिए prompt, visual bible, narration-recording guide और local agent task sheet बनाता है। हर attempt के लिए नया timestamped run folder बनता है; पुराने clips reuse नहीं होते। Flow route में synthetic TTS smoke test या fallback नहीं है।
 
-First-time setup Python 3.11+, Node.js 22.13+, Chrome/Edge, FFmpeg/FFprobe और CPU voice runtime/model install कर सकता है। यह Google sign-in नहीं करता और Flow credits नहीं खर्च करता।
+First-time setup Python 3.11+, Node.js 22.13+, Chrome/Edge, FFmpeg/FFprobe और CPU Hindi ASR dependency install कर सकता है। यह Google sign-in नहीं करता और Flow credits नहीं खर्च करता।
 
 ## Local agent sequence
 Repository को trusted project की तरह ChatGPT desktop/Codex में खोलें और `.codex/config.toml` में configured google_flow MCP server उपलब्ध रखें। Generated run folder में `FLOW_MCP_TASK.md` पूरा sequence देता है:
@@ -22,26 +22,35 @@ Repository को trusted project की तरह ChatGPT desktop/Codex मे�
 1. MCP health check और tools list करें।
 2. Sign-in केवल owner visible browser में करे; password, OTP, cookies या recovery codes कभी share न करे।
 3. एक Flow project खोलकर live UI inspect करें और आज उपलब्ध model चुनें।
-4. हर scene prompt prepare करें। Reference-image binding तभी claim करें जब MCP tool उसे support करे और binding verify हो।
-5. Model, duration, resolution, per-scene cost और total cost itemise करें।
-6. Owner की एक explicit approval exact batch को authorize करती है। Settings या cost बदले तो approval फिर चाहिए।
-7. Approval के बाद ही jobs submit करें; IDs record करें और timeout पर duplicate submit से पहले state inspect करें।
-8. सारे clips उसी run के `flow_clips/scene_XX.mp4` में download करें।
-9. `validate-clips` और `finalize` उसी project Python environment से चलाएँ।
-10. Report, QA frames और private review kit inspect करें। Social publishing न करें।
+4. छह-beat script को owner से approve कराएँ। पहले उसी script की voice audition या owner-recorded narration लें। गलत उच्चारण, voice/character mismatch या flat delivery हो तो यहीं रुकें; कोई Flow job न बनाएँ।
+5. हर scene prompt prepare करें। Reference-image binding तभी claim करें जब MCP tool उसे support करे और binding verify हो।
+6. Model, duration, resolution, per-scene cost और total cost itemise करें।
+7. Owner की एक explicit approval exact batch को authorize करती है। Settings या cost बदले तो approval फिर चाहिए।
+8. Approval के बाद ही jobs submit करें; IDs record करें और timeout पर duplicate submit से पहले state inspect करें।
+9. सारे clips उसी run के `flow_clips/scene_XX.mp4` में download करें।
+10. `validate-clips` और `finalize` उसी project Python environment से चलाएँ। ASR/transcript mismatch या outage को pass न मानें; human transcript check माँगें।
+11. Report, QA frames और private review kit inspect करें। Social publishing न करें।
 
 ## Post-production और QA
-- Flow finalizer local CPU Hindi TTS, BINA SHOR KE branding, Devanagari subtitles और technical/motion QA करता है।
-- Indus Pocket-TTS का एक synthetic female voice (Inaya) है; ornate Hindi पर human listening जरूरी है।
+- Flow finalizer owner-recorded human narration, BINA SHOR KE branding, Devanagari subtitles और technical/motion QA जोड़ता है।
+- Finalizer script और voice-audition approval को source manifest से hash सहित दोबारा जाँचता है। छह audio files decode/hash होने के बाद `narration_manifest.json` और `narration_approval.json` बनते हैं। पहले run पर finalizer रुकता है; owner हर exact recording सुनकर, शब्द और delivery जाँचकर, timestamps सहित hash-bound approval भरता है और फिर finalize दोबारा चलाता है।
+- Flow render path verified recording approval के बिना start नहीं होता और AI-video route में TTS fallback निषिद्ध है। File decode पास होना human origin या सही pronunciation का प्रमाण नहीं है।
+- Flow clips 360p पर generate होते हैं। Finalizer पहले source clips को untouched रखकर local-only upscale करता है: Video2X + general `realesrgan-plus` उपलब्ध हो और प्रति scene 120 सेकंड में पूरा हो तो AI pass, उसके बाद exact 720×1280 delivery size; tool absent/slow/fail हो तो FFmpeg Lanczos resize और report में साफ़ `resize_only` status। कोई cloud upload या service credit नहीं। Subtitle/wordmark post-production में 720p पर जोड़े जाते हैं।
+- Owner scene-wise 360p source और 720p derivative को compare करे। Face/hand/prop में fabricated detail, shimmer, ringing या subtitle halo दिखे तो affected scene वापस source से render हो। 720p dimensions detail recovery का प्रमाण नहीं हैं। `upscale_report.json` में source/output hashes, model/engine, fallback reason और service-credit count होता है।
+- Indus Pocket-TTS की synthetic female Inaya voice इस account की rejected default है; उसे अपने-आप न चुनें। किसी अन्य synthetic voice के लिए उसी exact script की audition और owner approval पहले चाहिए।
+- भावनात्मक कहानी में narrator की उम्र, दृष्टिकोण, gender और delivery पहले तय करें। गलत उच्चारण, beep, dropout, clipped ending या character mismatch release रोकते हैं।
+- छह approved human line recordings `narration_recordings/beat_01.wav` से `beat_06.wav` तक किसी Flow generation job से पहले रखें। Written line, recording और subtitle शब्द-दर-शब्द मिलें।
+- Final render से पहले उन छह exact audio hashes की अलग owner listen-through approval भी चाहिए; audio बदलने पर पुरानी approval अमान्य है।
+- Flow credit approval से पहले पूरा script, voice audition, storyboard और सभी itemised live costs एक साथ owner को दिखाएँ। Exact settings/price बदलें तो नया approval लें।
 - FFprobe file integrity, portrait 9:16 ratio, duration और scene completeness जाँचता है।
-- Visual-AI/ASR unavailable हों तो pending/manual review लिखें; pass न मानें।
+- Visual-AI/ASR unavailable हों तो pending/manual review लिखें; pass न मानें। ASR outage का अर्थ narration verified नहीं है।
 - Missing scene, corrupt media, critical visual defect या failed motion diagnostics पर review kit न बनाएँ।
 - हर spoken line पूरी subtitle में होनी चाहिए।
 - Music को licensed Meta library या owner-supplied authorised audio से अलग स्पष्ट रूप से record करें। Embedded audio का दावा तभी करें जब final MP4 verify हो।
 - Output `output/` में रहता है; browser state, cookies, credentials, TTS weights और render assets Git में commit न करें।
 
 ## Credits और publishing
-Google Flow की price plan/model/duration/resolution पर बदलती है। हर batch की live cost देखें; कोई पुराना estimate current cost नहीं है। CI Flow jobs submit नहीं करता। No Facebook/Instagram auto-publishing; phone playback और owner decision के बाद manual upload करें।
+Google Flow की price plan/model/duration/resolution पर बदलती है। हर batch की live cost देखें; कोई पुराना estimate current cost नहीं है। Current Flow generation 9:16, 360p पर locked है; post-production delivery 720×1280 है, local upscale report के साथ। CI Flow jobs submit नहीं करता। No Facebook/Instagram auto-publishing; phone playback और owner decision के बाद manual upload करें।
 
 ## GitHub Actions compute
 - `poll-gpu.yml`: manual legacy recovery only; no schedule.
@@ -51,3 +60,4 @@ Google Flow की price plan/model/duration/resolution पर बदलती �
 
 ## Verification boundary
 Offline CI local Google session, current credits, rendered video quality, Hindi pronunciation और phone playback verify नहीं कर सकता। Reel complete तभी है जब final MP4/report exist करे और owner full playback approve करे.
+
