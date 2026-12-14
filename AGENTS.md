@@ -1,7 +1,7 @@
 # BINA SHOR KE production-agent instructions
 
 ## Source of truth
-- Brand/editorial rules: `docs/CREATOR_OPERATING_SYSTEM_V4.md` and `data/creator_brand.json`.
+- Brand/editorial rules: `docs/CREATOR_OPERATING_SYSTEM_V4.md`, `docs/PREMIUM_FACTORY_STANDARD_HINDI.md` and `data/creator_brand.json`.
 - Active Google Flow story: `data/flow_story_manifest.json`.
 - Legacy Wan2.2/Kaggle job state: `data/pending_gpu_job.json`; do not use it for normal Flow prompt export.
 - Performance metrics: `data/performance_log.csv`.
@@ -26,7 +26,16 @@
 - Validate and finalize only through `flow_mcp_pipeline.py`. Missing/corrupt/short/wrong-ratio scenes or failed technical/motion QA block the review kit.
 - Visual-AI/ASR outages are pending human review, never passes. Require owner to watch every scene and listen to the complete narration.
 - Keep generated media under ignored `output/`; never commit credentials, browser profiles, cookies, TTS weights or local MCP state.
+- Before rendering, finalization must re-check source script/voice audition approval hashes and validate exactly six owner recordings. It writes a hash-bound narration_approval.json gate; the owner must listen to every recording and explicitly approve the exact files before re-running finalization.
+- REQUIRE_AI_VIDEO=1 must reject rendering without the verified narration gate and must never fall back to TTS.
 - Private review kit only. Facebook/Instagram publishing remains manual and owner-approved; never publish from a GitHub workflow. No auto-publishing. No paid API fallback.
+
+## Premium factory rule — every content item
+- Apply `docs/PREMIUM_FACTORY_STANDARD_HINDI.md` to every Reel, short video, carousel, cover, caption and review package; do not limit it to the active story.
+- Lock the audience, promise, script, storyboard, voice, visual bible, live generation settings and itemised cost before Flow credits are spent.
+- Delivery is fail-closed: a rejected or pending item is not called premium, final or publish-ready. No automatic retakes, silent substitutions, or release-status upgrades to conceal missing human review.
+- “One-pass premium” means one fully prepared, explicitly approved batch and no known-defect delivery. It does not promise a viral result or that stochastic generation can never fail.
+- Keep Google Flow generation at the brand-locked 9:16 / 360p to control credits. Local final delivery may be 720×1280 only through the no-credit upscale stage in `data/creator_brand.json`; retain originals and label Lanczos fallback as resize-only.
 
 ## Creator growth
 - Target cadence: two main Reels/week plus one optional experiment.
@@ -35,9 +44,11 @@
 - Record actual insights in `data/performance_log.csv`; do not infer missing numbers.
 
 ## Operating mode
-Automate preparation, prompt continuity, integrity checks, editing and review. Pause only for unavoidable owner actions: visible Google sign-in, exact Flow credit approval, complete phone playback and publish approval.
+Automate preparation, prompt continuity, integrity checks, editing and review. Pause for owner actions that cannot be delegated: exact script/voice approval, listen-through approval of all six hash-bound human recordings, visible Google sign-in, exact Flow credit approval, complete phone playback and separate publish approval.
 
 ## Local Hindi voice
-- Flow finalization uses installed Indus Pocket-TTS CPU model (Inaya) when Gemini TTS is unavailable/disabled. Do not silently substitute a hosted paid API.
-- The single voice profile is weaker on ornate Hindi; keep lines conversational and require human listening.
+- Emotional Hindi stories use owner-approved human narration by default. The installed Indus Pocket-TTS voice (Inaya) is a rejected fallback for this account unless the owner auditions and approves the exact script sample.
+- Do not silently substitute another voice or a hosted paid API. Keep lines conversational and require a full human listening check.
+- The exact six human recordings also need an owner listen-through approval bound to their SHA-256 hashes before any final render. A valid codec/decode check does not establish that an audio file is human-recorded or error-free.
 - Model weights require CC-BY-4.0 attribution; see `docs/THIRD_PARTY_NOTICES.md`.
+
