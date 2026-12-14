@@ -23,12 +23,12 @@ class FactoryLogicTests(unittest.TestCase):
 
     def sample_concept(self):
         voice = [
-            "पहले वह बिना सोचे सबकी मदद कर देता था।",
-            "धीरे धीरे लोग इसे उसकी अपनी जिम्मेदारी समझने लगे।",
-            "एक दिन उसके अपने जरूरी काम भी रुक गए।",
-            "उसने पहली बार अपनी सीमा साफ शब्दों में बताई।",
-            "कुछ लोग नाराज हुए, लेकिन कुछ ने उसकी बात समझी।",
-            "अपनी सीमा तय करना हमेशा स्वार्थ नहीं होता।",
+            "पहले वह सबकी मदद कर देता था।",
+            "धीरे धीरे लोग इसे जिम्मेदारी समझने लगे।",
+            "एक दिन उसके अपने काम भी रुक गए।",
+            "उसने पहली बार अपनी सीमा साफ बताई।",
+            "कुछ नाराज हुए, कुछ ने उसकी बात समझी।",
+            "सीमा तय करना स्वार्थ नहीं होता।",
         ]
         overlays = ["अनुरोधों की शुरुआत", "बढ़ती अपेक्षाएँ", "छूटा हुआ काम", "नई सीमा", "दो अलग प्रतिक्रियाएँ", "सीख का निष्कर्ष"]
         queries = ["hands writing notebook desk", "phone notification desk", "unfinished notebook coffee", "hand turning phone down", "quiet empty office chair", "closed notebook warm lamp"]
@@ -36,7 +36,7 @@ class FactoryLogicTests(unittest.TestCase):
         for i in range(6):
             beats.append({
                 "voiceover": voice[i],
-                "screen_text": f"दृश्य {i+1} की बात",
+                "screen_text": voice[i],
                 "visual_query": queries[i],
                 "visual_direction": f"This shot adds narrative context number {i+1}.",
                 "video_prompt": f"Photoreal vertical live-action film shot {i+1}, close-up of a real notebook on a scratched oak desk under a warm practical tungsten lamp, 50mm macro lens with shallow depth of field, slow controlled handheld camera drift, soft natural shadows and realistic wood grain, faint dust in the light beam, muted charcoal and amber colour grade, believable exposure and slight sensor grain, one simple physically plausible movement, no visible face, no readable text, subtitles, logos or watermark.",
@@ -53,7 +53,7 @@ class FactoryLogicTests(unittest.TestCase):
             "human_detail": "A half-filled notebook left open beside a cooling cup of tea",
             "character_contradiction": "He wants to be dependable but resents being assumed available",
             "cost_of_choice": "One friend reacts coldly after he finally declines a request",
-            "hook": "जब उसने पहली बार ना कहा",
+            "hook": voice[0],
             "beats": beats,
             "caption": "हर अनुरोध आपका कर्तव्य नहीं होता।",
             "hashtags": ["#BinaShorKe", "#HindiStories", "#SelfRespect"],
@@ -179,12 +179,12 @@ class FactoryLogicTests(unittest.TestCase):
     def test_structural_repair_shortens_only_invalid_narration_lines(self):
         concept = self.sample_concept()
         concept["beats"][1]["voiceover"] = "आज सुबह उसने अपने पुराने दोस्त को बिना बताए बहुत देर तक स्टेशन के बाहर अकेले इंतजार करते देखा था।"
-        replacement = "आज उसने दोस्त को स्टेशन पर चुपचाप इंतजार करते देखा।"
+        replacement = "आज उसने दोस्त को स्टेशन पर इंतजार करते देखा।"
         with patch.object(producer, "text_json", return_value={"replacements": [{"beat": 2, "voiceover": replacement}]}) as mocked:
             repaired = producer.repair_concept_structure(concept)
         self.assertEqual(repaired["beats"][1]["voiceover"], replacement)
         self.assertEqual(repaired["beats"][0]["voiceover"], self.sample_concept()["beats"][0]["voiceover"])
-        self.assertTrue(7 <= len(replacement.split()) <= 12)
+        self.assertTrue(5 <= len(replacement.split()) <= 9)
         mocked.assert_called_once()
 
     def test_structural_repair_rejects_a_still_overlong_ai_rewrite(self):
@@ -467,7 +467,11 @@ class FactoryLogicTests(unittest.TestCase):
 
     def test_strict_ai_video_fails_before_spending_tts_if_clip_missing(self):
         concept = self.sample_concept()
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"REQUIRE_AI_VIDEO": "1"}), patch.object(producer, "tts_wav") as mocked_tts:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
+            "REQUIRE_AI_VIDEO": "1",
+            "BSK_HUMAN_NARRATION_GATE_VERIFIED": "1",
+            "BSK_NARRATION_DIR": str(Path(folder) / "narration_recordings"),
+        }), patch.object(producer, "tts_wav") as mocked_tts:
             with self.assertRaisesRegex(RuntimeError, "missing required clips before TTS starts"):
                 producer.render_reel(concept, Path(folder), set(), set())
             mocked_tts.assert_not_called()
@@ -652,3 +656,4 @@ class LocalMediaQATests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
