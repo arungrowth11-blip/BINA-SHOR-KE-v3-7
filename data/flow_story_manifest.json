@@ -44,7 +44,7 @@
           "status": "draft_needs_owner_review",
           "checks": [
             "Review natural Hindi narration pacing and pronunciation.",
-            "Verify father/son identity and prop continuity across all six scenes.",
+            "Verify father/son identity and prop continuity across every manifest-declared scene.",
             "Confirm subtitles match every spoken narration line.",
             "Choose licensed Meta music after reviewing the rendered cut."
           ]
@@ -59,11 +59,68 @@
           "owner_review_required": true
         },
         "reel_id": "bsk_v4_left_spoon_01",
-        "beats": [
+        "narration_segments": [
           {
+            "segment_id": "segment_01",
             "voiceover": "वो हर रविवार घर नहीं आया, लेकिन पिता ने दूसरी प्लेट लगाना नहीं छोड़ा।",
             "voice_direction": "धीमी, आत्मीय, बिना बनावटी दुख के; पहले वाक्य में हल्की जिज्ञासा।",
             "screen_text": "वो हर रविवार घर नहीं आया, लेकिन पिता ने दूसरी प्लेट लगाना नहीं छोड़ा।",
+            "visual_scene_ids": [
+              "scene_01"
+            ]
+          },
+          {
+            "segment_id": "segment_02",
+            "voiceover": "चम्मच हमेशा बाईं तरफ़ रखा जाता—क्योंकि बेटा बचपन से बाएँ हाथ से खाता था।",
+            "voice_direction": "नरम याद के साथ; 'बाईं तरफ़' पर हल्का ठहराव।",
+            "screen_text": "चम्मच हमेशा बाईं तरफ़ रखा जाता—क्योंकि बेटा बचपन से बाएँ हाथ से खाता था।",
+            "visual_scene_ids": [
+              "scene_02"
+            ]
+          },
+          {
+            "segment_id": "segment_03",
+            "voiceover": "हर फोन पर उसका एक ही जवाब था—अगले रविवार पक्का।",
+            "voice_direction": "बेटे की व्यस्तता को सामान्य रखें; कोई अपराधबोध या नाटकीयता नहीं।",
+            "screen_text": "हर फोन पर उसका एक ही जवाब था—अगले रविवार पक्का।",
+            "visual_scene_ids": [
+              "scene_03"
+            ]
+          },
+          {
+            "segment_id": "segment_04",
+            "voiceover": "पिता ने कभी शिकायत नहीं की; बस हर बार वही खाली कुर्सी खींच दी।",
+            "voice_direction": "संयत और स्नेहपूर्ण; वाक्य में शिकायत का स्वर न हो।",
+            "screen_text": "पिता ने कभी शिकायत नहीं की; बस हर बार वही खाली कुर्सी खींच दी।",
+            "visual_scene_ids": [
+              "scene_04"
+            ]
+          },
+          {
+            "segment_id": "segment_05",
+            "voiceover": "इस बार उसने पैसे नहीं भेजे। उसने घर आने की टिकट बुक की।",
+            "voice_direction": "हल्का निर्णायक बदलाव; आवाज़ में राहत, प्रदर्शन नहीं।",
+            "screen_text": "इस बार उसने पैसे नहीं भेजे। उसने घर आने की टिकट बुक की।",
+            "visual_scene_ids": [
+              "scene_05"
+            ]
+          },
+          {
+            "segment_id": "segment_06",
+            "voiceover": "दरवाज़ा खुला, पिता मुस्कुराए—और चम्मच फिर बाईं तरफ़ ही रखा था।",
+            "voice_direction": "हल्की मुस्कान के साथ अंत; भावुकता को अभिनय से नहीं, विराम से आने दें।",
+            "screen_text": "दरवाज़ा खुला, पिता मुस्कुराए—और चम्मच फिर बाईं तरफ़ ही रखा था।",
+            "visual_scene_ids": [
+              "scene_06"
+            ]
+          }
+        ],
+        "visual_scenes": [
+          {
+            "scene_id": "scene_01",
+            "narration_segment_ids": [
+              "segment_01"
+            ],
             "visual_query": "stylised realistic 3D Indian father setting two plates at a modest dining table, one empty chair",
             "visual_direction": "पिता दो स्टील की थालियाँ रखते हैं; दूसरी कुर्सी खाली है।",
             "video_prompt": "Vertical 9:16 cinematic stylised-realistic 3D animation. In a modest North Indian dining room at early evening, the same 59-year-old Indian father with salt-and-pepper hair, thin rectangular spectacles and an ivory cotton kurta quietly places two steel thalis on a dark wooden table. One chair remains empty. He adjusts the second plate with care, pauses and looks toward the doorway. Warm amber practical lighting, restrained facial acting, slow dolly-in, visible hand and shoulder movement, realistic cloth and metal response. Preserve the exact father design and room layout from the visual bible. No text, subtitles, logos, watermark or frozen still.",
@@ -72,9 +129,10 @@
             "scene_index": 1
           },
           {
-            "voiceover": "चम्मच हमेशा बाईं तरफ़ रखा जाता—क्योंकि बेटा बचपन से बाएँ हाथ से खाता था।",
-            "voice_direction": "नरम याद के साथ; 'बाईं तरफ़' पर हल्का ठहराव।",
-            "screen_text": "चम्मच हमेशा बाईं तरफ़ रखा जाता—क्योंकि बेटा बचपन से बाएँ हाथ से खाता था।",
+            "scene_id": "scene_02",
+            "narration_segment_ids": [
+              "segment_02"
+            ],
             "visual_query": "close-up brass spoon placed to the left of a steel thali, empty chair in soft background",
             "visual_direction": "क्लोज़-अप में चम्मच बाईं ओर; पीछे खाली कुर्सी हल्की out of focus।",
             "video_prompt": "Vertical 9:16 cinematic stylised-realistic 3D animation. Close-up of the same dark wooden dining table, one steel thali and a small brass spoon deliberately placed on the LEFT side, with the empty chair softly visible in the background. The father's hand enters frame, nudges the spoon into its familiar position, then withdraws slowly. Warm amber light glints naturally on the brass; shallow depth of field, gentle lateral camera slide, tactile detail and subtle movement. Maintain the same home and prop arrangement from the visual bible. No text, subtitles, logo or watermark.",
@@ -83,9 +141,10 @@
             "scene_index": 2
           },
           {
-            "voiceover": "हर फोन पर उसका एक ही जवाब था—अगले रविवार पक्का।",
-            "voice_direction": "बेटे की व्यस्तता को सामान्य रखें; कोई अपराधबोध या नाटकीयता नहीं।",
-            "screen_text": "हर फोन पर उसका एक ही जवाब था—अगले रविवार पक्का।",
+            "scene_id": "scene_03",
+            "narration_segment_ids": [
+              "segment_03"
+            ],
             "visual_query": "adult Indian son in a city apartment answering a call beside an open laptop at night",
             "visual_direction": "बेटा शहर के छोटे किराए के कमरे में laptop बंद करते हुए फोन पर बात करता है।",
             "video_prompt": "Vertical 9:16 cinematic stylised-realistic 3D animation. The same 30-year-old Indian son with short black hair, light stubble, a forest-green overshirt and charcoal T-shirt sits in a compact city apartment at night beside an open laptop. He answers a phone call, glances at the work screen, gives a small apologetic smile and slowly closes the laptop. Cool city-window light contrasts with a warm desk lamp. Medium close-up, gentle handheld camera drift, natural fingers and facial motion. Keep the son's exact face, age and clothing consistent with the visual bible. No readable phone UI, no text, subtitles, logos or watermark.",
@@ -94,9 +153,10 @@
             "scene_index": 3
           },
           {
-            "voiceover": "पिता ने कभी शिकायत नहीं की; बस हर बार वही खाली कुर्सी खींच दी।",
-            "voice_direction": "संयत और स्नेहपूर्ण; वाक्य में शिकायत का स्वर न हो।",
-            "screen_text": "पिता ने कभी शिकायत नहीं की; बस हर बार वही खाली कुर्सी खींच दी।",
+            "scene_id": "scene_04",
+            "narration_segment_ids": [
+              "segment_04"
+            ],
             "visual_query": "same Indian father gently pulling out an empty dining chair beside two plates",
             "visual_direction": "पिता दूसरी कुर्सी थोड़ा बाहर खींचते हैं और चुपचाप बैठ जाते हैं।",
             "video_prompt": "Vertical 9:16 cinematic stylised-realistic 3D animation. Back in the same modest North Indian dining room, the same 59-year-old father in an ivory kurta gently pulls the empty wooden chair a little away from the table, leaving space for his son. He simply straightens the chair and sits at the other place. Two steel thalis remain set, brass spoon on the left of the empty place. Warm amber light, slow side-track camera move, natural body mechanics and understated expression. Preserve the exact father, furniture and prop continuity. No text, captions, logos or watermark.",
@@ -105,9 +165,10 @@
             "scene_index": 4
           },
           {
-            "voiceover": "इस बार उसने पैसे नहीं भेजे। उसने घर आने की टिकट बुक की।",
-            "voice_direction": "हल्का निर्णायक बदलाव; आवाज़ में राहत, प्रदर्शन नहीं।",
-            "screen_text": "इस बार उसने पैसे नहीं भेजे। उसने घर आने की टिकट बुक की।",
+            "scene_id": "scene_05",
+            "narration_segment_ids": [
+              "segment_05"
+            ],
             "visual_query": "Indian son packing a small overnight bag and booking a train ticket on phone without readable text",
             "visual_direction": "बेटा laptop बंद करता है, छोटा बैग पैक करता है और फोन पर टिकट बुक करता है।",
             "video_prompt": "Vertical 9:16 cinematic stylised-realistic 3D animation. The same 30-year-old Indian son in the forest-green overshirt and charcoal T-shirt closes his laptop, places a neatly folded shirt into a small travel bag, then uses his phone to complete a booking with no readable interface text. His expression shifts from distracted to quietly resolved. City apartment remains consistent with Scene 3. Warm desk lamp, soft night window bokeh, slow push-in and purposeful hand movement. Maintain exact character identity and clothes. No text, subtitles, logos or watermark.",
@@ -116,9 +177,10 @@
             "scene_index": 5
           },
           {
-            "voiceover": "दरवाज़ा खुला, पिता मुस्कुराए—और चम्मच फिर बाईं तरफ़ ही रखा था।",
-            "voice_direction": "हल्की मुस्कान के साथ अंत; भावुकता को अभिनय से नहीं, विराम से आने दें।",
-            "screen_text": "दरवाज़ा खुला, पिता मुस्कुराए—और चम्मच फिर बाईं तरफ़ ही रखा था।",
+            "scene_id": "scene_06",
+            "narration_segment_ids": [
+              "segment_06"
+            ],
             "visual_query": "Indian adult son arriving home with a small bag, father opens door and they share a quiet smile",
             "visual_direction": "बेटा घर पहुँचता है; पिता दरवाज़ा खोलते हैं, फिर खाने की मेज़ पर बाईं ओर रखा चम्मच दिखता है।",
             "video_prompt": "Vertical 9:16 cinematic stylised-realistic 3D animation. At the entrance of the same North Indian home, the same 30-year-old son in his forest-green overshirt arrives carrying a small travel bag. The same 59-year-old father in an ivory kurta opens the door. They share a restrained genuine smile without a dramatic hug. Within the same beat, reveal the dining table: two steel thalis are ready and the brass spoon sits to the LEFT of the son's place. Warm amber practical lighting, slow camera push from doorway toward the table, expressive eye movement and natural body acting. Preserve exact faces, clothing, home layout and spoon continuity. No generated text, captions, logos or watermark.",

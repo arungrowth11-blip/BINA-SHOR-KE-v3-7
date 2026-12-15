@@ -151,15 +151,30 @@ class FlowMcpPipelineTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             choose_reel({"reels": [sample_reel(), sample_reel()]}, None)
 
-    def test_default_flow_manifest_is_loadable_and_has_complete_narration_subtitles(self):
+    def test_default_flow_manifest_is_adaptive_and_remains_unapproved(self):
         state = json.loads(DEFAULT_STORY_MANIFEST.read_text(encoding="utf-8"))
         reel = next(item for item in state["reels"] if item["reel_id"] == "bsk_v4_left_spoon_01")
         self.assertEqual(reel["reel_id"], "bsk_v4_left_spoon_01")
-        beats = reel["concept"]["beats"]
-        self.assertEqual(len(beats), 6)
-        for beat in beats:
-            self.assertTrue(beat["voiceover"].strip())
-            self.assertEqual(beat["screen_text"].strip(), beat["voiceover"].strip())
+        concept = reel["concept"]
+        segments = concept["narration_segments"]
+        scenes = concept["visual_scenes"]
+        self.assertNotIn("beats", concept)
+        self.assertTrue(segments)
+        self.assertTrue(scenes)
+        self.assertEqual(concept["editorial_review"]["status"], "draft_needs_owner_review")
+        self.assertNotIn("owner_approval", concept)
+        scene_ids = {scene["scene_id"] for scene in scenes}
+        segment_ids = {segment["segment_id"] for segment in segments}
+        for segment in segments:
+            self.assertTrue(segment["voiceover"].strip())
+            self.assertEqual(segment["screen_text"], segment["voiceover"])
+            self.assertTrue(set(segment["visual_scene_ids"]) <= scene_ids)
+        for scene in scenes:
+            self.assertTrue(scene["narration_segment_ids"])
+            self.assertTrue(set(scene["narration_segment_ids"]) <= segment_ids)
+            for segment_id in scene["narration_segment_ids"]:
+                segment = next(item for item in segments if item["segment_id"] == segment_id)
+                self.assertIn(scene["scene_id"], segment["visual_scene_ids"])
 
     def test_reel_id_path_traversal_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
