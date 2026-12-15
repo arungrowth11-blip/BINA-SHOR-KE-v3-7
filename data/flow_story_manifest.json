@@ -126,27 +126,27 @@
           },
           {
             "segment_id": "segment_04",
-            "voiceover": "पापा ने मेज़ की तस्वीर भेजी। उसमें दो थालियाँ थीं; एक कुर्सी खाली थी。",
+            "voiceover": "पापा ने मेज़ की तस्वीर भेजी। उसमें दो थालियाँ थीं; एक कुर्सी खाली थी।",
             "voice_direction": "Same male narrator, calm and clear. Brief pause after “भेजी”; keep the two details distinct, without melodrama.",
-            "screen_text": "पापा ने मेज़ की तस्वीर भेजी। उसमें दो थालियाँ थीं; एक कुर्सी खाली थी。",
+            "screen_text": "पापा ने मेज़ की तस्वीर भेजी। उसमें दो थालियाँ थीं; एक कुर्सी खाली थी।",
             "visual_scene_ids": [
               "scene_04"
             ]
           },
           {
             "segment_id": "segment_05",
-            "voiceover": "तस्वीर देखकर बेटा चुप रहा। फिर उसने घर आने की टिकट बुक कर ली。",
+            "voiceover": "तस्वीर देखकर बेटा चुप रहा। फिर उसने घर आने की टिकट बुक कर ली।",
             "voice_direction": "Same voice. Leave a brief natural pause after “चुप रहा”; make the decision clear without triumphant acting.",
-            "screen_text": "तस्वीर देखकर बेटा चुप रहा। फिर उसने घर आने की टिकट बुक कर ली。",
+            "screen_text": "तस्वीर देखकर बेटा चुप रहा। फिर उसने घर आने की टिकट बुक कर ली।",
             "visual_scene_ids": [
               "scene_05"
             ]
           },
           {
             "segment_id": "segment_06",
-            "voiceover": "घर पहुँचा तो पापा मुस्कुराए; चम्मच अब भी बाईं ओर था。",
+            "voiceover": "घर पहुँचा तो पापा मुस्कुराए; चम्मच अब भी बाईं ओर था।",
             "voice_direction": "Same voice, warm but restrained. Let the spoon detail carry the ending; no emotional swell.",
-            "screen_text": "घर पहुँचा तो पापा मुस्कुराए; चम्मच अब भी बाईं ओर था。",
+            "screen_text": "घर पहुँचा तो पापा मुस्कुराए; चम्मच अब भी बाईं ओर था।",
             "visual_scene_ids": [
               "scene_06"
             ]
