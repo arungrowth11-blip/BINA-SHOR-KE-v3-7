@@ -189,7 +189,7 @@ class FlowMcpPipelineTests(unittest.TestCase):
             [[f"scene_{index:02d}"] for index in range(1, 7)],
         )
         self.assertIn("empty chair", scenes[3]["visual_query"])
-        self.assertIn("exact Scene 4 photo", scenes[4]["video_prompt"])\n        self.assertIn("well-used brass spoon", scenes[3]["visual_query"])\n        self.assertIn("same lightly worn, intact brass spoon", concept["originality_safeguards"]["distinctive_human_detail"])
+        self.assertIn("exact Scene 4 photo", scenes[4]["video_prompt"])\n        self.assertIn("familiar worn brass spoon", scenes[3]["visual_query"])\n        self.assertIn("same lightly worn, intact brass spoon", concept["originality_safeguards"]["distinctive_human_detail"])
         with self.assertRaisesRegex(RuntimeError, "complete independent editorial scorecard"):
             choose_reel(state, reel["reel_id"])
         scene_ids = {scene["scene_id"] for scene in scenes}
