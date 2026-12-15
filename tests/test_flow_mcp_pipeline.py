@@ -172,9 +172,9 @@ class FlowMcpPipelineTests(unittest.TestCase):
             "हर रविवार, पापा दो थालियाँ लगाते; एक कुर्सी खाली रहती।",
             "बेटे के लिए चम्मच बाईं ओर रखते थे।",
             "फोन पर बेटा फिर कहता, “अगले रविवार पक्का।” काम उसे रोक लेता।",
-            "पापा ने मेज़ की तस्वीर भेजी। उसमें दो थालियाँ थीं; एक कुर्सी खाली थी।",
+            "पापा ने मेज़ की तस्वीर भेजी। बेटे की थाली के बाईं तरफ़ वही पुरानी पीतल की चम्मच रखी थी।",
             "तस्वीर देखकर बेटा चुप रहा। फिर उसने घर आने की टिकट बुक कर ली।",
-            "घर पहुँचा तो पापा मुस्कुराए; चम्मच अब भी बाईं ओर था।"
+            "घर पहुँचा तो पापा मुस्कुराए; वही पुरानी पीतल की चम्मच बाईं ओर रखी थी।"
         ]
         self.assertEqual(
             concept["caption"],
@@ -189,7 +189,7 @@ class FlowMcpPipelineTests(unittest.TestCase):
             [[f"scene_{index:02d}"] for index in range(1, 7)],
         )
         self.assertIn("empty chair", scenes[3]["visual_query"])
-        self.assertIn("exact dining-table photo from Scene 4", scenes[4]["video_prompt"])
+        self.assertIn("exact Scene 4 photo", scenes[4]["video_prompt"])\n        self.assertIn("well-used brass spoon", scenes[3]["visual_query"])\n        self.assertIn("same lightly worn, intact brass spoon", concept["originality_safeguards"]["distinctive_human_detail"])
         with self.assertRaisesRegex(RuntimeError, "complete independent editorial scorecard"):
             choose_reel(state, reel["reel_id"])
         scene_ids = {scene["scene_id"] for scene in scenes}
