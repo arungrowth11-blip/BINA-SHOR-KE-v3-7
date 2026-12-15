@@ -51,8 +51,8 @@
             "story_progression": 4.3,
             "causal_coherence": 4.3,
             "payoff": 4.2,
-            "readability": 4,
-            "spoken_hindi_naturalness": 3.9,
+            "readability": 4.4,
+            "spoken_hindi_naturalness": 4.2,
             "narration_point_of_view_fit": 4.4,
             "originality": 3.9,
             "creative_contribution_beyond_stock": 4,
@@ -60,20 +60,21 @@
             "photoreal_prompt_quality": 4.3,
             "motion_feasibility": 4.1,
             "continuity_coherence": 4.3,
-            "voiceover_rhythm": 4,
+            "voiceover_rhythm": 4.2,
             "caption_quality": 4.4,
             "share_value": 4,
             "platform_safety": 4.5
           },
-          "average_score": 4.21,
+          "average_score": 4.25,
           "minimum_dimension_score": 3.9,
-          "review_basis": "Editorial review of the exact proposed script, caption, and written scene prompts. No human voice audition, generated footage, Scene 5 phone composite, rendered edit, or phone playback has been reviewed.",
+          "review_basis": "Editorial review of the exact revised script, caption, and written scene prompts. No human voice audition, generated footage, Scene 5 phone composite, rendered edit, or phone playback has been reviewed.",
           "score_notes": [
-            "The point of view now stays with one third-person narrator; the quoted promise can be read in the same voice without a separate character performance.",
+            "The revised wording reads more naturally: Segment 2 now has an explicit father action, and Segment 4 separates the two visual details with correct agreement.",
+            "The narrator remains third-person; the promise is quoted in the same narrator voice and does not require a separate character performance.",
             "The photo-to-pause-to-ticket causal turn and spoon callback are clear in the script and scene mapping.",
-            "Segment 2 is a compressed fragment; Segment 4's agreement in “दो थालियाँ और खाली कुर्सी थी” may sound awkward. Audition the exact wording and revise either line if it does not sound conversational.",
-            "Caption now follows the story's photo motif, avoids a generic engagement CTA, and labels the story fictional.",
-            "Scene 5 still requires the exact Scene 4 table photo to be composited manually. Scene 6 spoon and table continuity can only be verified after footage exists."
+            "The premise uses a familiar family-return theme; the left-side spoon and table photo add specific detail, but originality remains below the factory threshold.",
+            "Caption follows the photo motif, avoids a generic engagement CTA, and identifies the story as fictional.",
+            "Audition Segments 2 and 4 at natural speed. Scene 5 still needs a manual composite using the exact Scene 4 table photo; Scene 6 continuity remains unverified until footage exists."
           ],
           "checks": [
             "Owner approval of this exact script is pending.",
@@ -107,9 +108,9 @@
           },
           {
             "segment_id": "segment_02",
-            "voiceover": "चम्मच बाईं ओर रखते—बेटे की बचपन वाली आदत।",
-            "voice_direction": "Same natural male voice. Keep this short fragment conversational, with a small pause around “बाईं ओर”; no sentimental emphasis.",
-            "screen_text": "चम्मच बाईं ओर रखते—बेटे की बचपन वाली आदत।",
+            "voiceover": "बेटे के लिए चम्मच बाईं ओर रखते थे।",
+            "voice_direction": "Same natural male narrator. Say this as a complete, conversational recollection; keep “बाईं ओर” clear, without sentimental emphasis.",
+            "screen_text": "बेटे के लिए चम्मच बाईं ओर रखते थे।",
             "visual_scene_ids": [
               "scene_02"
             ]
@@ -125,27 +126,27 @@
           },
           {
             "segment_id": "segment_04",
-            "voiceover": "पापा ने मेज़ की तस्वीर भेजी। उसमें दो थालियाँ और खाली कुर्सी थी।",
-            "voice_direction": "Same male narrator, matter-of-fact and clear. Separate the photo being sent from what it contains; do not add a complaint or melodrama.",
-            "screen_text": "पापा ने मेज़ की तस्वीर भेजी। उसमें दो थालियाँ और खाली कुर्सी थी।",
+            "voiceover": "पापा ने मेज़ की तस्वीर भेजी। उसमें दो थालियाँ थीं; एक कुर्सी खाली थी。",
+            "voice_direction": "Same male narrator, calm and clear. Brief pause after “भेजी”; keep the two details distinct, without melodrama.",
+            "screen_text": "पापा ने मेज़ की तस्वीर भेजी। उसमें दो थालियाँ थीं; एक कुर्सी खाली थी。",
             "visual_scene_ids": [
               "scene_04"
             ]
           },
           {
             "segment_id": "segment_05",
-            "voiceover": "तस्वीर देखकर बेटा चुप रहा। फिर उसने घर आने की टिकट बुक कर ली।",
+            "voiceover": "तस्वीर देखकर बेटा चुप रहा। फिर उसने घर आने की टिकट बुक कर ली。",
             "voice_direction": "Same voice. Leave a brief natural pause after “चुप रहा”; make the decision clear without triumphant acting.",
-            "screen_text": "तस्वीर देखकर बेटा चुप रहा। फिर उसने घर आने की टिकट बुक कर ली।",
+            "screen_text": "तस्वीर देखकर बेटा चुप रहा। फिर उसने घर आने की टिकट बुक कर ली。",
             "visual_scene_ids": [
               "scene_05"
             ]
           },
           {
             "segment_id": "segment_06",
-            "voiceover": "घर पहुँचा तो पापा मुस्कुराए; चम्मच अब भी बाईं ओर था।",
+            "voiceover": "घर पहुँचा तो पापा मुस्कुराए; चम्मच अब भी बाईं ओर था。",
             "voice_direction": "Same voice, warm but restrained. Let the spoon detail carry the ending; no emotional swell.",
-            "screen_text": "घर पहुँचा तो पापा मुस्कुराए; चम्मच अब भी बाईं ओर था।",
+            "screen_text": "घर पहुँचा तो पापा मुस्कुराए; चम्मच अब भी बाईं ओर था。",
             "visual_scene_ids": [
               "scene_06"
             ]
