@@ -233,7 +233,7 @@ class FlowMcpPipelineTests(unittest.TestCase):
             self.assertIn("validate-clips --run-dir", task)
             self.assertIn("finalize --run-dir", task)
             self.assertIn("narration_approval.json", task)
-            self.assertIn("no TTS fallback", task)
+            self.assertIn("No synthetic TTS fallback", task)
             self.assertIn("Never publish to Facebook or Instagram", task)
 
     def test_flow_finalizer_does_not_require_local_gemini_key(self):
