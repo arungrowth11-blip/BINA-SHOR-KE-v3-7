@@ -193,8 +193,11 @@ def verify_finalize_approval(manifest: dict[str, Any], concept: dict[str, Any]) 
 
 
 def compose_scene_prompt(
-    concept: dict[str, Any], scene: dict[str, Any], index: int, scene_count: int,
+    concept: dict[str, Any], scene: dict[str, Any], index: int,
+    scene_count: int | None = None,
 ) -> str:
+    if scene_count is None:
+        scene_count = len(resolve_story_structure(concept)[1])
     visual_bible = str(concept.get("visual_bible", "")).strip()
     base_prompt = str(scene.get("video_prompt", "")).strip()
     shot_notes = scene.get("shots")

@@ -480,7 +480,7 @@ class FactoryLogicTests(unittest.TestCase):
             "BSK_HUMAN_NARRATION_GATE_VERIFIED": "1",
             "BSK_NARRATION_DIR": str(Path(folder) / "narration_recordings"),
         }), patch.object(producer, "tts_wav") as mocked_tts:
-            with self.assertRaisesRegex(RuntimeError, "missing required clips before TTS starts"):
+            with self.assertRaisesRegex(RuntimeError, "missing visual scene"):
                 producer.render_reel(concept, Path(folder), set(), set())
             mocked_tts.assert_not_called()
 

@@ -37,7 +37,7 @@ def resolve_story_structure(concept: dict[str, Any]) -> tuple[list[dict[str, Any
                 "segment_id": segment_id,
                 "voiceover": text,
                 "screen_text": beat.get("screen_text", text),
-                "voice_direction": beat.get("voice_direction", ""),
+                "voice_direction": beat.get("voice_direction", "Natural, calm, restrained Hindi narration."),
                 "visual_scene_ids": [scene_id],
             })
             scenes.append({

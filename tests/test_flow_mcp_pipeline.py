@@ -229,7 +229,7 @@ class FlowMcpPipelineTests(unittest.TestCase):
             task = (run_dir / "FLOW_MCP_TASK.md").read_text(encoding="utf-8")
             self.assertIn("Prepare 6 visual scenes and 6 narration recordings", task)
             self.assertIn("scene count and duration follow this story", task.lower())
-            self.assertIn("Do not submit until the owner explicitly approves", task)
+            self.assertIn("Do not submit until the owner approves this exact 6-scene batch", task)
             self.assertIn("validate-clips --run-dir", task)
             self.assertIn("finalize --run-dir", task)
             self.assertIn("narration_approval.json", task)
@@ -522,8 +522,9 @@ class FlowMcpPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             run_dir = Path(temp)
             (run_dir / "flow_manifest.json").write_text(json.dumps({
-                "reel_id": "reel_test", "expected_scene_count": 1, "clips_directory": "flow_clips"
-            }), encoding="utf-8")
+                "reel_id": "reel_test", "expected_scene_count": 3,
+                "clips_directory": "flow_clips", "concept": adaptive_reel(3)["concept"],
+            }, ensure_ascii=False), encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "Missing Flow scene"):
                 validate_clips(run_dir)
             self.assertFalse((run_dir / "flow_clip_validation.json").exists())
