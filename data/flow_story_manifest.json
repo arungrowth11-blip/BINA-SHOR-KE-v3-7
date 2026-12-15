@@ -27,7 +27,7 @@
         "cost_of_choice": "लौटने के वादे बार-बार फोन तक सिमटते रहे, जब तक पिता की तस्वीर ने खाली कुर्सी दिखा दी।",
         "hook": "हर रविवार, पापा दो थालियाँ लगाते; एक कुर्सी खाली रहती。",
         "visual_bible": "Cinematic stylised-realistic 3D animation, vertical 9:16. Father: same 59-year-old Indian man, medium build, warm brown skin, neatly combed salt-and-pepper hair, thin rectangular spectacles, ivory cotton kurta, restrained expressions. Son: same 30-year-old Indian man, medium build, warm brown skin, short black hair, light stubble, forest-green overshirt over charcoal T-shirt. Family home: modest North Indian home, warm amber dining-room light, dark wooden dining table, two steel thalis, one small brass spoon, one empty wooden chair. Preserve exact face, age, clothes, proportions, furniture and prop continuity. No generated text, captions, logos or watermark. Natural micro-expressions, visible body acting and deliberate camera movement.",
-        "caption": "कभी-कभी घर का रास्ता लंबा नहीं होता… हम बस उसे हर बार अगले रविवार पर टाल देते हैं। आज उस इंसान को फोन कीजिए जो आपकी छोटी-छोटी आदतें अब भी याद रखता है।",
+        "caption": "कभी-कभी घर बुलाने के लिए कोई शिकायत नहीं, बस एक छोटी-सी तस्वीर काफी होती है।\nकुछ इंतज़ार शब्दों में नहीं, रोज़ की आदतों में दिखाई देते हैं।\n\nयह कहानी काल्पनिक है।",
         "hashtags": [
           "#BinaShorKe",
           "#TheUnsaidCinema",
@@ -47,32 +47,33 @@
             "hook_clarity": 4.2,
             "specificity": 4.4,
             "human_specificity": 4.5,
-            "emotional_resonance": 4.1,
-            "story_progression": 4.2,
-            "causal_coherence": 4.1,
+            "emotional_resonance": 4.2,
+            "story_progression": 4.3,
+            "causal_coherence": 4.3,
             "payoff": 4.2,
-            "readability": 4.1,
+            "readability": 4,
             "spoken_hindi_naturalness": 3.9,
-            "narration_point_of_view_fit": 3.8,
-            "originality": 3.7,
-            "creative_contribution_beyond_stock": 3.8,
+            "narration_point_of_view_fit": 4.4,
+            "originality": 3.9,
+            "creative_contribution_beyond_stock": 4,
             "visual_match": 4.2,
             "photoreal_prompt_quality": 4.3,
             "motion_feasibility": 4.1,
             "continuity_coherence": 4.3,
-            "voiceover_rhythm": 3.9,
-            "caption_quality": 3.4,
+            "voiceover_rhythm": 4,
+            "caption_quality": 4.4,
             "share_value": 4,
             "platform_safety": 4.5
           },
-          "average_score": 4.09,
-          "minimum_dimension_score": 3.4,
-          "review_basis": "Text and planned-prompt editorial review only. No voice audition, Flow footage, phone-screen composite, rendered cut, or phone playback has been reviewed.",
+          "average_score": 4.21,
+          "minimum_dimension_score": 3.9,
+          "review_basis": "Editorial review of the exact proposed script, caption, and written scene prompts. No human voice audition, generated footage, Scene 5 phone composite, rendered edit, or phone playback has been reviewed.",
           "score_notes": [
-            "The photo-to-pause-to-ticket cause-and-effect is clearer, and the left-side spoon gives the ending a specific callback.",
-            "Narration perspective shifts between third-person narration and a quoted first-person promise; choose and audition one consistent delivery approach.",
-            "The current caption remains wordy and leans on a generic call-to-action; revise it before package approval.",
-            "Scene 5 still needs a manual post-production composite using the exact table photo from Scene 4; that insert is not made or verified."
+            "The point of view now stays with one third-person narrator; the quoted promise can be read in the same voice without a separate character performance.",
+            "The photo-to-pause-to-ticket causal turn and spoon callback are clear in the script and scene mapping.",
+            "Segment 2 is a compressed fragment; Segment 4's agreement in “दो थालियाँ और खाली कुर्सी थी” may sound awkward. Audition the exact wording and revise either line if it does not sound conversational.",
+            "Caption now follows the story's photo motif, avoids a generic engagement CTA, and labels the story fictional.",
+            "Scene 5 still requires the exact Scene 4 table photo to be composited manually. Scene 6 spoon and table continuity can only be verified after footage exists."
           ],
           "checks": [
             "Owner approval of this exact script is pending.",
@@ -106,36 +107,36 @@
           },
           {
             "segment_id": "segment_02",
-            "voiceover": "चम्मच बाईं ओर—बेटे की बचपन वाली आदत。",
+            "voiceover": "चम्मच बाईं ओर रखते—बेटे की बचपन वाली आदत。",
             "voice_direction": "Same natural male voice. Keep this short fragment conversational, with a small pause around “बाईं ओर”; no sentimental emphasis.",
-            "screen_text": "चम्मच बाईं ओर—बेटे की बचपन वाली आदत。",
+            "screen_text": "चम्मच बाईं ओर रखते—बेटे की बचपन वाली आदत。",
             "visual_scene_ids": [
               "scene_02"
             ]
           },
           {
             "segment_id": "segment_03",
-            "voiceover": "फोन पर बेटा कहता, “अगले रविवार पक्का।” फिर काम उसे रोक लेता。",
+            "voiceover": "फोन पर बेटा फिर कहता, “अगले रविवार पक्का।” काम उसे रोक लेता。",
             "voice_direction": "Same male narrator. Deliver the quoted promise as the son's ordinary phone remark, then return to narration; no phone filter, beep, or character imitation.",
-            "screen_text": "फोन पर बेटा कहता, “अगले रविवार पक्का।” फिर काम उसे रोक लेता。",
+            "screen_text": "फोन पर बेटा फिर कहता, “अगले रविवार पक्का।” काम उसे रोक लेता。",
             "visual_scene_ids": [
               "scene_03"
             ]
           },
           {
             "segment_id": "segment_04",
-            "voiceover": "पापा ने मेज़ की तस्वीर भेजी। तस्वीर में दो थालियाँ थीं और कुर्सी खाली थी。",
+            "voiceover": "पापा ने मेज़ की तस्वीर भेजी। उसमें दो थालियाँ और खाली कुर्सी थी。",
             "voice_direction": "Same male narrator, matter-of-fact and clear. Separate the photo being sent from what it contains; do not add a complaint or melodrama.",
-            "screen_text": "पापा ने मेज़ की तस्वीर भेजी। तस्वीर में दो थालियाँ थीं और कुर्सी खाली थी。",
+            "screen_text": "पापा ने मेज़ की तस्वीर भेजी। उसमें दो थालियाँ और खाली कुर्सी थी。",
             "visual_scene_ids": [
               "scene_04"
             ]
           },
           {
             "segment_id": "segment_05",
-            "voiceover": "तस्वीर देखकर बेटा कुछ देर चुप रहा। फिर घर आने की टिकट बुक कर ली。",
+            "voiceover": "तस्वीर देखकर बेटा चुप रहा। फिर उसने घर आने की टिकट बुक कर ली。",
             "voice_direction": "Same voice. Leave a brief natural pause after “चुप रहा”; make the decision clear without triumphant acting.",
-            "screen_text": "तस्वीर देखकर बेटा कुछ देर चुप रहा। फिर घर आने की टिकट बुक कर ली。",
+            "screen_text": "तस्वीर देखकर बेटा चुप रहा। फिर उसने घर आने की टिकट बुक कर ली。",
             "visual_scene_ids": [
               "scene_05"
             ]
