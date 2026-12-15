@@ -161,8 +161,29 @@ class FlowMcpPipelineTests(unittest.TestCase):
         self.assertNotIn("beats", concept)
         self.assertTrue(segments)
         self.assertTrue(scenes)
+        self.assertEqual(state["status"], "draft_needs_owner_script_and_voice_approval")
         self.assertEqual(concept["editorial_review"]["status"], "draft_needs_owner_review")
-        self.assertNotIn("owner_approval", concept)
+        self.assertIs(concept["editorial_review"]["approved"], False)
+        self.assertLess(concept["editorial_review"]["average_score"], 4.5)
+        self.assertLess(concept["editorial_review"]["minimum_dimension_score"], 4.0)
+        self.assertIs(concept["owner_approval"]["script_approved"], False)
+        self.assertIs(concept["owner_approval"]["voice_audition_approved"], False)
+        expected_lines = [
+            "हर रविवार, पापा दो थालियाँ लगाते; एक कुर्सी खाली रहती。",
+            "चम्मच बाईं ओर—बेटे की बचपन वाली आदत。",
+            "फोन पर बेटा कहता, “अगले रविवार पक्का।” फिर काम उसे रोक लेता。",
+            "पापा ने मेज़ की तस्वीर भेजी। तस्वीर में दो थालियाँ थीं और कुर्सी खाली थी。",
+            "तस्वीर देखकर बेटा कुछ देर चुप रहा। फिर घर आने की टिकट बुक कर ली。",
+            "घर पहुँचा तो पापा मुस्कुराए; चम्मच अब भी बाईं ओर था。"
+        ]
+        self.assertEqual([item["voiceover"] for item in segments], expected_lines)
+        self.assertTrue(all(item["screen_text"] == item["voiceover"] for item in segments))
+        self.assertEqual(
+            [item["visual_scene_ids"] for item in segments],
+            [[f"scene_{index:02d}"] for index in range(1, 7)],
+        )
+        self.assertIn("empty chair", scenes[3]["visual_query"])
+        self.assertIn("exact dining-table photo from Scene 4", scenes[4]["video_prompt"])
         with self.assertRaisesRegex(RuntimeError, "complete independent editorial scorecard"):
             choose_reel(state, reel["reel_id"])
         scene_ids = {scene["scene_id"] for scene in scenes}
