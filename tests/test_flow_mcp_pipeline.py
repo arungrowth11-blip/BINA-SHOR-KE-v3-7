@@ -90,6 +90,55 @@ def sample_reel():
     }
 
 
+def adaptive_reel(scene_count: int):
+    reel = sample_reel()
+    concept = reel["concept"]
+    concept.pop("beats")
+    segment_count = scene_count + 1
+    scene_ids = [f"scene_{index:02d}" for index in range(1, scene_count + 1)]
+    segment_scene_ids = [[scene_ids[0], scene_ids[1]], [scene_ids[1]]]
+    segment_scene_ids.extend([[scene_ids[index]] for index in range(2, scene_count)])
+    segment_scene_ids.append([scene_ids[-1]])
+    segments = []
+    scene_segment_ids = {scene_id: [] for scene_id in scene_ids}
+    for index in range(segment_count):
+        segment_id = f"segment_{index + 1:02d}"
+        line = f"छोटी बात {index + 1}।"
+        scene_refs = segment_scene_ids[index]
+        segments.append({
+            "segment_id": segment_id,
+            "voiceover": line,
+            "screen_text": line,
+            "voice_direction": "Natural conversational Hindi.",
+            "visual_scene_ids": scene_refs,
+        })
+        for scene_id in scene_refs:
+            scene_segment_ids[scene_id].append(segment_id)
+    scene_prompt = (
+        "Create a vertical, expressive stylised-realistic 3D cinematic shot of the same Indian adult "
+        "character in the established room. Show one physically plausible action with a clear beginning, "
+        "middle and end; let hands, face and posture move naturally. Use a motivated camera track, warm "
+        "practical lighting, tactile materials and consistent clothing, age, face, props and layout. "
+        "Keep the composition readable on a phone and avoid generated text, logos, watermarks or subtitles."
+    )
+    scenes = [{
+        "scene_id": scene_id,
+        "narration_segment_ids": scene_segment_ids[scene_id],
+        "visual_query": f"Specific human action {index + 1}",
+        "visual_direction": f"This visual scene advances the story at moment {index + 1}.",
+        "video_prompt": scene_prompt,
+        "overlay_type": "keyword",
+        "overlay_text": "",
+    } for index, scene_id in enumerate(scene_ids)]
+    concept["narration_segments"] = segments
+    concept["visual_scenes"] = scenes
+    concept["hook"] = segments[0]["screen_text"]
+    digest = script_sha256(concept)
+    concept["owner_approval"]["script_sha256"] = digest
+    concept["owner_approval"]["voice_script_sha256"] = digest
+    return reel
+
+
 class FlowMcpPipelineTests(unittest.TestCase):
     def test_default_flow_story_source_is_separate_from_legacy_kaggle_state(self):
         self.assertEqual(DEFAULT_STORY_MANIFEST.name, "flow_story_manifest.json")
@@ -146,6 +195,31 @@ class FlowMcpPipelineTests(unittest.TestCase):
             for index in range(1, 7):
                 self.assertTrue((run_dir / "prompts" / f"scene_{index:02d}.md").is_file())
 
+    def test_export_supports_story_driven_3_4_6_8_and_10_scene_structures(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for scene_count in (3, 4, 6, 8, 10):
+                with self.subTest(scene_count=scene_count):
+                    reel = adaptive_reel(scene_count)
+                    state = {"job_id": "adaptive-test", "reels": [reel]}
+                    selected = choose_reel(state, reel["reel_id"])
+                    self.assertEqual(len(selected["concept"]["visual_scenes"]), scene_count)
+                    narration_count = scene_count + 1
+                    self.assertEqual(len(selected["concept"]["narration_segments"]), narration_count)
+                    pending = root / f"pending_{scene_count}.json"
+                    pending.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+                    run_dir = export_prompts(pending, None, root / f"output_{scene_count}")
+                    manifest = json.loads((run_dir / "flow_manifest.json").read_text(encoding="utf-8"))
+                    self.assertEqual(manifest["expected_scene_count"], scene_count)
+                    self.assertEqual(manifest["expected_narration_count"], narration_count)
+                    self.assertEqual(len(manifest["visual_scenes"]), scene_count)
+                    self.assertEqual(len(manifest["narration_segments"]), narration_count)
+                    self.assertEqual(len(list((run_dir / "prompts").glob("scene_*.md"))), scene_count)
+                    self.assertEqual(
+                        [row["recording_file"] for row in manifest["narration_segments"]],
+                        [f"segment_{index:02d}.wav" for index in range(1, narration_count + 1)],
+                    )
+
     def test_export_writes_local_agent_task_sheet(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -153,7 +227,8 @@ class FlowMcpPipelineTests(unittest.TestCase):
             pending.write_text(json.dumps({"job_id": "unit-test", "reels": [sample_reel()]}, ensure_ascii=False), encoding="utf-8")
             run_dir = export_prompts(pending, None, root / "output")
             task = (run_dir / "FLOW_MCP_TASK.md").read_text(encoding="utf-8")
-            self.assertIn("6-scene batch", task)
+            self.assertIn("Prepare 6 visual scenes and 6 narration recordings", task)
+            self.assertIn("scene count and duration follow this story", task.lower())
             self.assertIn("Do not submit until the owner explicitly approves", task)
             self.assertIn("validate-clips --run-dir", task)
             self.assertIn("finalize --run-dir", task)
@@ -209,19 +284,25 @@ class FlowMcpPipelineTests(unittest.TestCase):
             self.assertEqual(os.environ.get("REQUIRE_AI_VIDEO"), "0")
             self.assertEqual(os.environ.get("BSK_HUMAN_NARRATION_GATE_VERIFIED"), "0")
 
-    def _audio_fixture(self, folder: Path, count: int = 6) -> None:
+    def _audio_fixture(self, folder: Path, count: int = 6, prefix: str = "beat") -> None:
         folder.mkdir(parents=True, exist_ok=True)
         for index in range(1, count + 1):
-            path = folder / f"beat_{index:02d}.wav"
+            path = folder / f"{prefix}_{index:02d}.wav"
             with wave.open(str(path), "wb") as audio:
                 audio.setnchannels(1)
                 audio.setsampwidth(2)
                 audio.setframerate(24000)
                 audio.writeframes((index.to_bytes(2, "little", signed=True)) * 24000)
 
-    def _validated_audio_manifest(self, run_dir: Path, narration_dir: Path, decode_error=None):
-        concept = sample_reel()["concept"]
-        manifest = {"reel_id": "reel_01_test123", "run_id": run_dir.name}
+    def _validated_audio_manifest(
+        self, run_dir: Path, narration_dir: Path, decode_error=None,
+        concept=None, expected_count: int = 6,
+    ):
+        concept = concept or sample_reel()["concept"]
+        manifest = {
+            "reel_id": "reel_01_test123", "run_id": run_dir.name,
+            "expected_scene_count": len(concept.get("visual_scenes", concept.get("beats", []))),
+        }
         approval = {
             "script_sha256": script_sha256(concept),
             "source_story_manifest": str(run_dir / "source_story.json"),
@@ -245,9 +326,9 @@ class FlowMcpPipelineTests(unittest.TestCase):
             "scripts.flow_mcp_pipeline.full_decode_check", side_effect=decode_error,
         ) as decode_check, patch("scripts.flow_mcp_pipeline.subprocess.run", return_value=ffprobe_result):
             result = build_narration_validation_manifest(
-                run_dir, narration_dir, manifest, concept, approval, expected_count=6,
+                run_dir, narration_dir, manifest, concept, approval, expected_count=expected_count,
             )
-        self.assertEqual(decode_check.call_count, 6)
+        self.assertEqual(decode_check.call_count, expected_count)
         return result
 
     def _approve_exact_recordings(self, run_dir: Path, validation_manifest: dict) -> None:
@@ -262,12 +343,27 @@ class FlowMcpPipelineTests(unittest.TestCase):
             json.dumps(approval, ensure_ascii=False), encoding="utf-8",
         )
 
-    def test_missing_narration_recording_blocks_six_scene_manifest(self):
+    def test_recording_gate_uses_narration_count_independently_of_scene_count(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run_dir = Path(temp)
+            narration_dir = run_dir / "narration_recordings"
+            reel = adaptive_reel(4)
+            concept = reel["concept"]
+            narration_count = len(concept["narration_segments"])
+            self._audio_fixture(narration_dir, count=narration_count, prefix="segment")
+            validation = self._validated_audio_manifest(
+                run_dir, narration_dir, concept=concept, expected_count=narration_count,
+            )
+            self.assertEqual(len(validation["recordings"]), narration_count)
+            self.assertEqual(validation["recording_count"], narration_count)
+            self.assertEqual(validation["visual_scene_count"], 4)
+
+    def test_missing_narration_recording_blocks_manifest(self):
         with tempfile.TemporaryDirectory() as temp:
             run_dir = Path(temp)
             narration_dir = run_dir / "narration_recordings"
             self._audio_fixture(narration_dir, count=5)
-            with self.assertRaisesRegex(RuntimeError, "beat_06"):
+            with self.assertRaisesRegex(RuntimeError, "segment_06"):
                 self._validated_audio_manifest(run_dir, narration_dir)
 
     def test_corrupt_narration_decode_blocks_manifest(self):
@@ -286,7 +382,7 @@ class FlowMcpPipelineTests(unittest.TestCase):
             narration_dir = run_dir / "narration_recordings"
             self._audio_fixture(narration_dir)
             (narration_dir / "beat_07.wav").write_bytes(b"x" * 4096)
-            with self.assertRaisesRegex(RuntimeError, "unexpected beat audio files"):
+            with self.assertRaisesRegex(RuntimeError, "unexpected narration files"):
                 self._validated_audio_manifest(run_dir, narration_dir)
 
     def test_missing_owner_approval_creates_pending_template_and_blocks(self):
@@ -376,7 +472,7 @@ class FlowMcpPipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "approved voice audition changed"):
             choose_reel(state, reel["reel_id"])
 
-    def test_exact_six_recordings_open_render_gate(self):
+    def test_exact_story_recordings_open_render_gate(self):
         class FakeProducer:
             def render_reel(self, concept, reel_dir, asset_ids, history_asset_ids):
                 self.gate = os.environ.get("BSK_HUMAN_NARRATION_GATE_VERIFIED")

@@ -17,13 +17,13 @@ Performance numbers खाली हों तो उन्हें unknown म
 
 ## 2. Reel और short-video script gate
 
-- छह अलग beats, 24–30 सेकंड का लक्ष्य, और 5–9 बोले गए शब्द प्रति beat; कुल 36–48 शब्द। कोई line सीमा पूरी करने के लिए न खींचें।
+- कहानी की जरूरत के अनुसार narration segments, visual scenes और shots की संख्या तय करें। कोई सार्वभौमिक scene-count, word-count या runtime सीमा न लगाएँ; lines को स्वाभाविक बोलचाल और अर्थ के अनुसार लिखें। वास्तविक runtime narration, दृश्य की कार्रवाई, विराम और ending से निकले।
 - पहले beat में कहानी शुरू हो; logo intro या अस्पष्ट teaser नहीं। हर अगली line नई जानकारी, दबाव, चुनाव या payoff जोड़े।
 - कहानी में साफ़ कारण-परिणाम हो: व्यक्ति क्या चाहता है, क्या उसे रोकता है, बदलाव का असली trigger क्या है, और अंत पहले के detail को कैसे पूरा करता है। बिना trigger का फैसला reject करें।
 - Hindi रोज़मर्रा की बातचीत जैसी हो। हर line को चुने हुए narrator से बोलवाकर सुनें। गलत उच्चारण का जोखिम, कठिन जोड़ाक्षर, अस्पष्ट सर्वनाम, अनावश्यक अंग्रेज़ी और भावुक cliché बदलें।
 - Narrator, point of view और character dialogue पहले तय हों। जिस दृश्य में lip-sync नहीं है, उसमें character का प्रत्यक्ष संवाद न डालें; एक उपयुक्त off-screen narrator रखें।
 - `screen_text` पूरी spoken line से शब्द-दर-शब्द मिले। Line को छोटा करके subtitle न बनाएं।
-- छहों shots storyboard में पहले तय हों। हर shot का अलग काम, एक स्पष्ट visible action और narration से मेल हो। Visual bible चेहरा, उम्र, कपड़े, props, रोशनी और स्थान को स्थिर रखे।
+- जितने shots कहानी को स्पष्ट करने के लिए जरूरी हों, उनका storyboard पहले तय करें। हर shot का अलग काम, स्पष्ट visible action और narration से मेल हो। Visual bible चेहरा, उम्र, कपड़े, props, रोशनी और स्थान को स्थिर रखे। Narration segments और visual scenes अलग सूचियों में हों और stable IDs से जुड़े हों; एक segment कई लगातार scenes में चल सकता है और एक scene कई segments को support कर सकता है।
 
 ## 3. Carousel और static-content gate
 
@@ -37,19 +37,19 @@ Performance numbers खाली हों तो उन्हें unknown म
 - Emotional Hindi stories में default owner-approved human narration है। Voice sample exact script से हो, ताकि नाम, कठिन शब्द, लय और character-fit credits खर्चने से पहले सुने जा सकें।
 - इस account के लिए local female Inaya TTS default नहीं है। किसी synthetic voice को सिर्फ तभी लें जब owner ने उसी script और final voice sample को साफ़ मंजूरी दी हो; pitch बदलना नया voice audition नहीं है। कोई paid API fallback नहीं।
 - Final mix से पहले dry narration की हर line जाँचें: पूरा शब्द, सही pronunciation, कोई beep/dropout/silence या clipped ending नहीं। ASR केवल सहायक check है; ASR pass आवाज़ की स्वाभाविकता या मानवीय भाव का प्रमाण नहीं। ASR fail/outage = pending human transcript check।
-- Script और voice-audition approval के बाद भी final render से पहले owner को सभी exact recording files सुनकर अलग से approve करना है। Approval file में हर scene का SHA-256 हो; recording बदलते ही पुरानी approval अमान्य हो। Decode/hash validation यह साबित नहीं करता कि file इंसानी आवाज़ है या उसमें सही शब्द हैं।
+- Script और voice-audition approval के बाद भी final render से पहले owner को सभी exact recording files सुनकर अलग से approve करना है। Approval file में हर narration segment की exact recording का SHA-256 हो; recording बदलते ही पुरानी approval अमान्य हो। Decode/hash validation यह साबित नहीं करता कि file इंसानी आवाज़ है या उसमें सही शब्द हैं।
 - Narration subtitle से पूरा मिले। Speech foreground में साफ़ हो; music/ambience उसे ढके नहीं। Music का licence/provenance दर्ज करें।
 
 ## 5. Flow credits से पहले का production lock
 
 Google Flow के किसी भी credit खर्च से पहले owner को एक साथ review के लिए दें:
 
-1. अंतिम छह-line script और हर beat का storyboard।
+1. अंतिम script के सभी narration segments और हर visual scene/shot का storyboard।
 2. उसी script की voice audition या approved human recording।
 3. पूरा visual bible और scene prompts।
 4. Live UI से model, aspect ratio, duration, resolution, outputs और हर scene की exact displayed cost; फिर कुल batch cost।
 
-Script और उसी script की voice audition को अलग-अलग owner approval मिले। दोनों approval records trimmed छह lines को newline से जोड़कर बने उसी SHA-256 fingerprint से बंधे हैं; एक शब्द बदलने पर पुरानी मंजूरी अमान्य है।
+Script और उसी script की voice audition को अलग-अलग owner approval मिले। दोनों approval records ordered narration segments के exact canonical text से बने SHA-256 fingerprint से बंधे हैं; एक शब्द बदलने पर पुरानी मंजूरी अमान्य है।
 
 एक approval सिर्फ इसी exact prepared batch को मंजूरी देता है। Price या setting बदले तो नई मंजूरी चाहिए। Timeout/uncertain state पर पहले job status देखें; blind retry, duplicate, hidden retake या replacement submission नहीं। किसी credit gate के fail होने पर खर्च से पहले रुकें।
 
@@ -72,7 +72,7 @@ Current owner output setting 360p और vertical 9:16 है। इसे ह�
 
 ## 7. One-pass operating promise
 
-Factory का लक्ष्य first paid generation से पहले सारी editable चीज़ें lock करना है: story, script, voice, storyboard, prompts, settings और itemised cost। उसके बाद एक approved batch ही चलाएँ। Output में defect मिले तो रोकें, कारण और प्रभावित scene साफ़ बताएं; नया credit सिर्फ नई exact approval के बाद।
+Factory का लक्ष्य first paid generation से पहले सारी editable चीज़ें lock करना है: story, script, voice, story structure, storyboard, prompts, settings और itemised cost। उसके बाद एक approved batch ही चलाएँ। Output में defect मिले तो रोकें, कारण और प्रभावित scene साफ़ बताएं; नया credit सिर्फ नई exact approval के बाद।
 
 एक pass में premium quality की guarantee ईमानदारी से नहीं दी जा सकती—video models stochastic हैं और platform response audience पर निर्भर है। Factory की guarantee fail-closed process है: known-bad work को premium या publish-ready कहकर नहीं सौंपना।
 

@@ -15,10 +15,7 @@
   "cadence": {
     "main_reels_per_week": 2,
     "optional_experimental_reels_per_week": 1,
-    "typical_story_duration_seconds": [
-      30,
-      45
-    ],
+    "story_duration_policy": "story_driven_from_narration_action_pauses_and_ending",
     "timezone": "Asia/Kolkata"
   },
   "editorial_mix_percent": {
@@ -69,15 +66,10 @@
     "wrong_word_beep_dropout_or_voice_mismatch_blocks_release": true
   },
   "story_quality_gate": {
-    "six_distinct_causal_beats": true,
-    "spoken_words_per_beat": {
-      "min": 5,
-      "max": 9
-    },
-    "spoken_words_total": {
-      "min": 36,
-      "max": 48
-    },
+    "adaptive_narration_and_visual_structure_required": true,
+    "narration_segments_and_visual_scenes_are_separate": true,
+    "explicit_reciprocal_scene_segment_mapping_required": true,
+    "natural_spoken_language_required": true,
     "subtitle_matches_complete_spoken_line": true,
     "owner_approves_script_and_voice_before_credit_spend": true,
     "earned_decision_and_payoff_required": true,
@@ -95,24 +87,15 @@
     ],
     "editorial_review": {
       "minimum_average_score": 4.5,
-      "minimum_dimension_score": 4.0,
+      "minimum_dimension_score": 4,
       "minimum_platform_safety_score": 4.5,
       "maximum_targeted_revision_passes": 1
     },
     "reels": {
-      "beat_count": 6,
-      "target_duration_seconds": [
-        24,
-        30
-      ],
-      "spoken_words_per_beat": {
-        "min": 5,
-        "max": 9
-      },
-      "spoken_words_total": {
-        "min": 36,
-        "max": 48
-      },
+      "adaptive_story_structure_required": true,
+      "minimum_narration_segments": 1,
+      "minimum_visual_scenes": 1,
+      "duration_source": "measured_narration_plus_scene_action_pauses_and_ending",
       "human_narration_required": true,
       "human_recording_owner_approval_required": true,
       "subtitle_must_match_spoken_line": true,
@@ -166,4 +149,3 @@
     "owner_publish_approval"
   ]
 }
-

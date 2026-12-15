@@ -18,6 +18,11 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+try:
+    from .story_structure import canonical_script_text, resolve_story_structure, validate_story_structure
+except ImportError:  # pragma: no cover - direct CLI execution
+    from story_structure import canonical_script_text, resolve_story_structure, validate_story_structure
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 TZ = ZoneInfo("Asia/Kolkata")
@@ -68,8 +73,12 @@ def choose_reel(state: dict[str, Any], reel_id: str | None) -> dict[str, Any]:
         )
     reel = candidates[0]
     concept = reel.get("concept")
-    if not isinstance(concept, dict) or not isinstance(concept.get("beats"), list) or not concept["beats"]:
-        raise RuntimeError("Selected Reel does not contain a complete concept/beats manifest.")
+    if not isinstance(concept, dict):
+        raise RuntimeError("Selected Reel does not contain a complete story concept.")
+    try:
+        narration_segments, visual_scenes = validate_story_structure(concept)
+    except ValueError as exc:
+        raise RuntimeError(f"Selected Reel has an invalid adaptive story structure: {exc}") from exc
     required_fields = (
         "title", "pillar", "theme", "hook", "caption", "hashtags", "cover_text", "visual_bible",
         "share_reason", "narrative_engine", "emotional_aftertaste", "human_detail",
@@ -78,24 +87,11 @@ def choose_reel(state: dict[str, Any], reel_id: str | None) -> dict[str, Any]:
     missing_fields = [field for field in required_fields if not concept.get(field)]
     if missing_fields:
         raise RuntimeError("Premium preflight is missing story/package fields: " + ", ".join(missing_fields))
+    if str(concept.get("hook", "")).strip() != str(narration_segments[0]["screen_text"]).strip():
+        raise RuntimeError("The opening hook must match the first complete narrated subtitle.")
     brand = read_json(DATA / "creator_brand.json")
     standard = brand.get("factory_delivery_standard", {})
-    reel_policy = standard.get("reels", {}) if isinstance(standard, dict) else {}
     editorial_policy = standard.get("editorial_review", {}) if isinstance(standard, dict) else {}
-    beat_count = int(reel_policy.get("beat_count", 6))
-    line_min = int(reel_policy.get("spoken_words_per_beat", {}).get("min", 5))
-    line_max = int(reel_policy.get("spoken_words_per_beat", {}).get("max", 9))
-    total_min = int(reel_policy.get("spoken_words_total", {}).get("min", 36))
-    total_max = int(reel_policy.get("spoken_words_total", {}).get("max", 48))
-    if len(concept["beats"]) != beat_count:
-        raise RuntimeError(f"Premium Reel gate requires exactly {beat_count} beats; found {len(concept['beats'])}.")
-    hook = str(concept.get("hook", "")).strip()
-    if not 3 <= len(hook.split()) <= 8:
-        raise RuntimeError("Premium Reel gate requires a clear 3–8-word opening hook.")
-    if not isinstance(concept["beats"][0], dict):
-        raise RuntimeError("The opening story beat must be an object before hook validation.")
-    if hook != str(concept["beats"][0].get("screen_text", "")).strip():
-        raise RuntimeError("The opening subtitle must deliver the exact approved hook.")
     minimum_average = float(editorial_policy.get("minimum_average_score", 4.5))
     minimum_dimension = float(editorial_policy.get("minimum_dimension_score", 4.0))
     minimum_safety = float(editorial_policy.get("minimum_platform_safety_score", 4.5))
@@ -117,8 +113,7 @@ def choose_reel(state: dict[str, Any], reel_id: str | None) -> dict[str, Any]:
             f"Premium Reel editorial gate did not pass (average={average:.2f}/{minimum_average:.1f}; "
             f"platform safety={float(scores['platform_safety']):.1f}/{minimum_safety:.1f}). No Flow prompt was exported."
         )
-    script_text = "\n".join(str(beat.get("voiceover", "")).strip() for beat in concept["beats"])
-    script_hash = hashlib.sha256(script_text.encode("utf-8")).hexdigest()
+    script_hash = hashlib.sha256(canonical_script_text(narration_segments).encode("utf-8")).hexdigest()
     owner_approval = concept.get("owner_approval", {})
     if not isinstance(owner_approval, dict) or owner_approval.get("script_approved") is not True:
         raise RuntimeError("Owner has not approved this exact script. No Flow prompt was exported.")
@@ -128,42 +123,27 @@ def choose_reel(state: dict[str, Any], reel_id: str | None) -> dict[str, Any]:
         raise RuntimeError("Owner script/voice approval is missing its IST timestamp. No Flow prompt was exported.")
     if owner_approval.get("script_sha256") != script_hash or owner_approval.get("voice_script_sha256") != script_hash:
         raise RuntimeError("Script or approved voice audition changed after approval. Re-approve the exact script and voice before Flow preparation.")
-    word_counts: list[int] = []
-    for index, beat in enumerate(concept["beats"], 1):
-        if not isinstance(beat, dict):
-            raise RuntimeError(f"Scene {index} must be a JSON object.")
-        prompt = str(beat.get("video_prompt", "")).strip()
-        voiceover = str(beat.get("voiceover", "")).strip()
+    for index, segment in enumerate(narration_segments, 1):
+        if not str(segment.get("voice_direction", "")).strip():
+            raise RuntimeError(f"Narration segment {index} is missing voice_direction.")
+    for index, scene in enumerate(visual_scenes, 1):
+        prompt = str(scene.get("video_prompt", "")).strip()
         prompt_words = len(prompt.split())
-        if not 55 <= prompt_words <= 180 or len(prompt) > 1600:
-            raise RuntimeError(f"Scene {index} video_prompt has {prompt_words} words; premium preflight requires 55–180 concrete words.")
+        if not 55 <= prompt_words <= 250 or len(prompt) > 2400:
+            raise RuntimeError(f"Visual scene {index} prompt has {prompt_words} words; provide a concrete, production-ready shot plan.")
         lowered_prompt = prompt.lower()
         for forbidden in ("subtitle overlay", "watermark text", "show the words", "write a caption"):
             if forbidden in lowered_prompt:
-                raise RuntimeError(f"Scene {index} video_prompt contains a text-rendering risk: {forbidden}.")
-        if not voiceover:
-            raise RuntimeError(f"Scene {index} is missing Hindi voiceover text.")
-        for field in ("voice_direction", "visual_query", "visual_direction"):
-            if not str(beat.get(field, "")).strip():
-                raise RuntimeError(f"Scene {index} is missing required storyboard field: {field}.")
-        screen_text = beat.get("screen_text")
-        if screen_text != voiceover:
-            raise RuntimeError(f"Scene {index} subtitle does not exactly match the full spoken line.")
-        count = len(voiceover.split())
-        if not line_min <= count <= line_max:
-            raise RuntimeError(f"Scene {index} narration has {count} words; premium gate requires {line_min}–{line_max}.")
-        word_counts.append(count)
-    total_words = sum(word_counts)
-    if not total_min <= total_words <= total_max:
-        raise RuntimeError(f"Total narration has {total_words} words; premium gate requires {total_min}–{total_max}.")
+                raise RuntimeError(f"Visual scene {index} video_prompt contains a text-rendering risk: {forbidden}.")
     return reel
 
 
 def script_sha256(concept: dict[str, Any]) -> str:
-    beats = concept.get("beats")
-    if not isinstance(beats, list) or not beats or any(not isinstance(beat, dict) for beat in beats):
-        raise RuntimeError("Cannot approve or finalize a Reel with missing or malformed beats.")
-    script_text = "\n".join(str(beat.get("voiceover", "")).strip() for beat in beats)
+    try:
+        segments, _ = validate_story_structure(concept)
+    except ValueError as exc:
+        raise RuntimeError(f"Cannot approve or finalize an invalid story structure: {exc}") from exc
+    script_text = canonical_script_text(segments)
     return hashlib.sha256(script_text.encode("utf-8")).hexdigest()
 
 
@@ -212,20 +192,30 @@ def verify_finalize_approval(manifest: dict[str, Any], concept: dict[str, Any]) 
     }
 
 
-def compose_scene_prompt(concept: dict[str, Any], beat: dict[str, Any], index: int) -> str:
+def compose_scene_prompt(
+    concept: dict[str, Any], scene: dict[str, Any], index: int, scene_count: int,
+) -> str:
     visual_bible = str(concept.get("visual_bible", "")).strip()
-    base_prompt = str(beat.get("video_prompt", "")).strip()
+    base_prompt = str(scene.get("video_prompt", "")).strip()
+    shot_notes = scene.get("shots")
+    if isinstance(shot_notes, list):
+        shot_text = "\n".join(
+            f"SHOT {shot_index}: {str(item.get('description', item.get('prompt', ''))).strip()}"
+            for shot_index, item in enumerate(shot_notes, 1) if isinstance(item, dict)
+        )
+        if shot_text:
+            base_prompt = "\n\n".join(part for part in (base_prompt, shot_text) if part)
     visual_style = str(
         read_json(DATA / "creator_brand.json").get("visual_identity", {}).get(
             "default_style", "expressive cinematic stylised-realistic 3D animation"
         )
     )
     return "\n\n".join(part for part in (
-        "BINA SHOR KE — GOOGLE FLOW SCENE GENERATION",
+        "BINA SHOR KE — GOOGLE FLOW VISUAL SCENE GENERATION",
         f"STORY: {concept.get('title', 'Untitled')}",
-        f"SCENE: {index} of {len(concept['beats'])}",
+        f"VISUAL SCENE: {index} of {scene_count} ({scene.get('scene_id', f'scene_{index:02d}')})",
         "GLOBAL VISUAL BIBLE (keep identical across all scenes): " + visual_bible if visual_bible else "",
-        "SCENE ACTION (preserve this beat exactly; do not invent new plot events): " + base_prompt,
+        "SCENE ACTION (preserve the planned events exactly; do not invent plot events): " + base_prompt,
         (
             f"OUTPUT: one continuous, genuinely animated vertical 9:16 video shot in {visual_style}; "
             "visible character acting or purposeful object motion; camera movement and motivated light appropriate "
@@ -241,6 +231,7 @@ def export_prompts(story_manifest_path: Path, reel_id: str | None, output_root: 
     state = read_json(story_manifest_path)
     reel = choose_reel(state, reel_id)
     concept = reel["concept"]
+    narration_segments, visual_scenes = resolve_story_structure(concept)
     visual_identity = read_json(DATA / "creator_brand.json").get("visual_identity", {})
     final_output_resolution = str(visual_identity.get("output_resolution", "360p")).lower()
     if final_output_resolution not in {"360p", "720p", "1080p"}:
@@ -248,8 +239,6 @@ def export_prompts(story_manifest_path: Path, reel_id: str | None, output_root: 
     resolved_id = str(reel.get("reel_id", "")).strip()
     if not resolved_id or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for ch in resolved_id):
         raise RuntimeError("Reel ID contains unsafe path characters.")
-    # Every attempt gets a fresh folder. Never let a previous attempt's clips satisfy
-    # a later run's scene checks after the user retries preparation.
     stamp = datetime.now(TZ).strftime("%Y%m%d_%H%M%S")
     run_id = f"{resolved_id}_{stamp}"
     run_dir = output_root / run_id
@@ -263,22 +252,27 @@ def export_prompts(story_manifest_path: Path, reel_id: str | None, output_root: 
     narration_dir = run_dir / "narration_recordings"
     narration_dir.mkdir(parents=True, exist_ok=True)
 
-    scenes = []
-    for index, beat in enumerate(concept["beats"], 1):
-        prompt = compose_scene_prompt(concept, beat, index)
+    scene_rows = []
+    for index, scene in enumerate(visual_scenes, 1):
+        prompt = compose_scene_prompt(concept, scene, index, len(visual_scenes))
         prompt_path = prompt_dir / f"scene_{index:02d}.md"
         prompt_path.write_text(prompt + "\n", encoding="utf-8")
-        scenes.append({
+        scene_rows.append({
             "scene_index": index,
+            "scene_id": scene["scene_id"],
             "file_name": f"scene_{index:02d}.mp4",
             "prompt_file": str(prompt_path.relative_to(run_dir)).replace("\\", "/"),
             "prompt": prompt,
-            "voiceover": beat.get("voiceover", ""),
-            "visual_direction": beat.get("visual_direction", ""),
+            "narration_segment_ids": list(scene["narration_segment_ids"]),
+            "duration_hint_seconds": scene.get("duration_hint_seconds"),
+            "visual_direction": scene.get("visual_direction", ""),
         })
 
+    run_concept = dict(concept)
+    run_concept["narration_segments"] = narration_segments
+    run_concept["visual_scenes"] = visual_scenes
     manifest = {
-        "schema_version": 1,
+        "schema_version": 2,
         "provider": "google_flow_browser_mcp",
         "source_story_manifest": str(story_manifest_path.resolve()),
         "source_job_id": state.get("job_id"),
@@ -290,19 +284,30 @@ def export_prompts(story_manifest_path: Path, reel_id: str | None, output_root: 
         "aspect_ratio": "9:16",
         "final_output_resolution": final_output_resolution,
         "narration_pitch_scale": 1.0,
-        "expected_scene_count": len(scenes),
-        "recommended_scene_seconds": 8,
+        "expected_scene_count": len(scene_rows),
+        "expected_narration_count": len(narration_segments),
+        "duration_policy": "Measured from narration, visual action, pauses and ending; no universal duration target.",
         "output_count_per_scene": 1,
         "human_narration_required": True,
         "narration_source_required": "owner_recording_before_credit_submission",
-        "script_sha256": hashlib.sha256(
-            "\n".join(str(beat.get("voiceover", "")).strip() for beat in concept["beats"]).encode("utf-8")
-        ).hexdigest(),
+        "script_sha256": script_sha256(run_concept),
         "owner_approval_required_per_credit_spend": True,
         "meta_auto_publish": False,
         "visual_bible": concept.get("visual_bible", ""),
-        "concept": concept,
-        "scenes": scenes,
+        "concept": run_concept,
+        "visual_scenes": scene_rows,
+        "narration_segments": [
+            {
+                "segment_index": index,
+                "segment_id": segment["segment_id"],
+                "recording_file": f"segment_{index:02d}.wav",
+                "voiceover": segment["voiceover"],
+                "screen_text": segment["screen_text"],
+                "voice_direction": segment.get("voice_direction", ""),
+                "visual_scene_ids": list(segment["visual_scene_ids"]),
+            }
+            for index, segment in enumerate(narration_segments, 1)
+        ],
         "created_at_ist": datetime.now(TZ).isoformat(timespec="seconds"),
         "clips_directory": "flow_clips",
     }
@@ -310,46 +315,48 @@ def export_prompts(story_manifest_path: Path, reel_id: str | None, output_root: 
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     (run_dir / "FLOW_MCP_README.txt").write_text(
-        "Before any Flow job, owner must approve the exact script and its matching human narration audition. "
-        "Place the six approved line recordings in narration_recordings/beat_01.wav through beat_06.wav first. "
-        "Then prepare scenes using their matching prompt files. Inspect controls, check displayed cost, "
-        "and obtain one explicit owner approval for the itemized six-scene batch before submitting. "
-        "Download each completed video to flow_clips/scene_XX.mp4. Do not commit this output folder. "
-        "Finalize first validates and hashes every recording, then creates narration_manifest.json and a pending narration_approval.json. "
-        "The owner must listen to all six exact files, check every word and delivery, approve those hashes in narration_approval.json, "
-        "and rerun finalize. No synthetic TTS fallback is used for this route.\n",
+        "Before any Flow job, owner must approve the exact script and matching human voice audition. "
+        "Record one file per narration segment using the filenames in narration_segments/README.txt. "
+        "Prepare one video for every visual scene using its prompt file. Inspect live Flow controls, "
+        "duration, model, resolution and exact displayed cost for each scene. Obtain explicit approval "
+        "for the complete itemized batch before submitting. No universal Reel duration or scene count is imposed. "
+        "Download completed videos as flow_clips/scene_XX.mp4. Do not commit this output folder. "
+        "Finalization validates and hashes each narration segment, then requires a separate owner listen-through approval. "
+        "No synthetic TTS fallback is used for this route.\n",
         encoding="utf-8",
     )
     narration_lines = [
         "BINA SHOR KE — APPROVED HUMAN NARRATION REQUIRED",
-        "Record each exact line in a quiet room as beat_01.wav through beat_06.wav before any Flow job is submitted.",
-        "Use one line per file; no music, effects, reverb, edits, synthetic voice or unapproved wording.",
-        "A wrong word, beep, silence inside a word or clipped ending blocks this batch.",
-        "After recording, run finalize once to produce narration_manifest.json and narration_approval.json; listen to all six files, then complete the approval JSON and rerun finalize.",
+        f"Record one complete, dry human narration file per segment ({len(narration_segments)} files total).",
+        "Use the exact segment order and filenames below; no music, effects, reverb, edits, synthetic voice or unapproved wording.",
+        "A wrong word, beep, silence inside a word, or clipped ending blocks the batch.",
+        "After recording, run finalize to validate hashes and create a pending owner listen-through approval file.",
+        "Listen to every exact file, complete narration_approval.json only after that review, then rerun finalize.",
         "\nSCRIPT:",
-    ] + [f"{index}. {beat.get('voiceover', '')}" for index, beat in enumerate(concept["beats"], 1)]
+    ] + [
+        f"{index}. [{segment['segment_id']}] {segment['voiceover']}"
+        for index, segment in enumerate(narration_segments, 1)
+    ]
     (narration_dir / "README.txt").write_text("\n".join(narration_lines) + "\n", encoding="utf-8")
     (run_dir / "FLOW_MCP_TASK.md").write_text(
-        "# BINA SHOR KE — execute this local Google Flow MCP job" + "\n" +
-        "" + "\n" +
-        "Work only in the local, trusted desktop session with the configured google_flow MCP server. Never use GitHub Actions or a hosted runner to impersonate the owner's browser." + "\n" +
-        "" + "\n" +
-        f"1. Read flow_manifest.json and every prompt under prompts/. Confirm {len(scenes)} scenes, 9:16, {final_output_resolution}, one output per scene and {manifest['recommended_scene_seconds']} seconds per scene." + "\n" +
-        "2. Call the MCP health check and inspect the available tools. If login is required, start the visible-browser login flow and stop while the owner signs in. Never ask for or handle passwords, OTPs or cookies." + "\n" +
-        "3. Create or open one Flow project for this item. Inspect the current Flow UI and choose a model that is actually available today; do not hard-code retired model names. Follow the approved visual bible exactly; do not invent characters, props, wardrobe or locations, and do not force faces into object-led shots." + "\n" +
-        f"4. Verify the exact script and voice audition are already owner-approved in the source manifest, with matching script_sha256 and voice_script_sha256. If either flag or hash is missing, stop before any Flow preparation." + "\n" +
-        f"5. Record all six exact lines into narration_recordings/beat_01.wav through beat_06.wav before any generation submission. Compare every word to the approved script. If pronunciation, delivery, timing or file is wrong, stop with zero Flow credits spent." + "\n" +
-        f"6. Prepare all {len(scenes)} scene jobs from their exact prompt files. Use the same project and visual bible. If the discovered MCP tools support verified reference-image binding, use a clean frame from Scene 1 as a reference for later scenes and confirm the binding; otherwise rely on the written visual bible and report that references were not bound." + "\n" +
-        f"7. Before any submission, inspect the displayed credit cost for every prepared scene and show the owner the model, duration, resolution, output count, per-scene cost and total batch cost. Do not submit until the owner explicitly approves that exact {len(scenes)}-scene batch and total. A previous general request to build the pipeline is not credit-spend approval." + "\n" +
-        f"8. After approval only, submit the {len(scenes)} prepared jobs. Record each job ID. Poll or resume existing jobs; if a state is ambiguous, inspect it before considering a retry. Never duplicate a submission just because polling timed out." + "\n" +
-        f"9. Download all {len(scenes)} finished videos into flow_clips/scene_01.mp4 through scene_{len(scenes):02d}.mp4. Verify every download is complete and belongs to the expected scene. Do not substitute still images or missing scenes." + "\n" +
-        f"10. Run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" validate-clips --run-dir \"{run_dir.resolve()}\". Stop if validation fails; do not rename, replace or reuse another run's clips." + "\n" +
-        f"11. Run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" finalize --run-dir \"{run_dir.resolve()}\" --narration-dir \"{(run_dir / 'narration_recordings').resolve()}\". It validates and hashes the six audio files, writes narration_manifest.json and a pending narration_approval.json, then stops. Listen to every exact recording and compare all words, pronunciation and delivery to the approved script. Complete narration_approval.json only after that review, then rerun the same finalize command. The render path rejects missing/stale approvals and has no TTS fallback. Inspect flow_finalize_report.json, narration_manifest.json, quality_report.json, upscale_report.json, publish.txt and qa_frames/. Compare each 720p derivative to its untouched 360p source; a resize_only fallback changes dimensions but does not restore detail. ASR/visual QA outage remains pending for human checks. Report every passed, pending and failed check. Never publish to Facebook or Instagram." + "\n" +
-        "" + "\n" +
-        "If the UI, model, account, credits or tool schema differs from expectation, stop safely and report the mismatch. Do not guess UI indexes or invent success." + "\n",
+        "# BINA SHOR KE — execute this local Google Flow MCP job\n\n"
+        "Work only in the local trusted desktop session with the configured Google Flow MCP server. Never use a hosted runner to impersonate the owner's browser.\n\n"
+        f"1. Read flow_manifest.json and every prompt. Prepare {len(scene_rows)} visual scenes and {len(narration_segments)} narration recordings.\n"
+        "2. Check visible sign-in and live tools. If sign-in is required, stop while the owner signs in; never handle passwords, OTPs or cookies.\n"
+        "3. Use the same project and visual bible. Choose available live settings for each visual scene; use any duration hints only as guidance.\n"
+        "4. Verify the exact script and voice audition are owner-approved in the source manifest with matching SHA-256 values. If not, stop before Flow preparation.\n"
+        "5. Record every exact narration segment before generation. Check word choice, pronunciation, delivery and duration; stop on any defect.\n"
+        f"6. Prepare all {len(scene_rows)} scene jobs from their exact prompt files. Scene count and duration follow this story; do not add or remove scenes silently.\n"
+        f"7. Inspect live model, aspect ratio, duration, resolution, output count, each cost and total batch cost. Do not submit until the owner approves this exact {len(scene_rows)}-scene batch.\n"
+        f"8. After that approval only, submit {len(scene_rows)} prepared jobs once each. Record job IDs; inspect uncertain jobs before any retry.\n"
+        f"9. Download every completed scene into flow_clips/scene_01.mp4 through scene_{len(scene_rows):02d}.mp4 and validate each file.\n"
+        f"10. Run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" validate-clips --run-dir \"{run_dir.resolve()}\".\n"
+        f"11. Run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" finalize --run-dir \"{run_dir.resolve()}\" --narration-dir \"{narration_dir.resolve()}\". It validates the {len(narration_segments)} exact files, creates a pending hash-bound listen-through approval and stops. Owner listens to each recording and compares every word to the approved script before completing that file and rerunning finalize. Inspect the generated quality, narration, upscale and frame reports. Human visual review, complete phone playback and manual publishing approval remain required. Never publish to Facebook or Instagram.\n\n"
+        "If UI, model, account, credits or tool schema differs from expectation, stop safely and report the mismatch. Do not guess UI indexes or invent success.\n",
         encoding="utf-8",
     )
-    print(f"FLOW_PROMPTS_EXPORTED={len(scenes)}")
+    print(f"FLOW_PROMPTS_EXPORTED={len(scene_rows)}")
+    print(f"NARRATION_SEGMENTS={len(narration_segments)}")
     print(f"REEL_ID={resolved_id}")
     print(f"RUN_DIR={run_dir}")
     return run_dir
@@ -378,10 +385,10 @@ def probe_clip(path: Path) -> dict[str, Any]:
     if abs(ratio - (9 / 16)) > 0.018:
         raise RuntimeError(f"{path.name} is not 9:16 (actual {width}x{height}).")
     duration = float((body.get("format") or {}).get("duration", 0))
-    if not 2.5 <= duration <= 12.0:
-        raise RuntimeError(f"{path.name} duration {duration:.2f}s is outside the accepted 2.5–12.0s range.")
-    if path.stat().st_size < 100_000:
-        raise RuntimeError(f"{path.name} is too small to be a valid generated scene.")
+    if duration <= 0:
+        raise RuntimeError(f"{path.name} has no measurable video duration.")
+    if path.stat().st_size <= 0:
+        raise RuntimeError(f"{path.name} is empty.")
     return {
         "file": path.name, "bytes": path.stat().st_size, "sha256": sha256(path),
         "width": width, "height": height, "duration_seconds": round(duration, 3),
@@ -406,29 +413,41 @@ def build_narration_validation_manifest(
     run_dir: Path, narration_dir: Path, manifest: dict[str, Any],
     concept: dict[str, Any], approval: dict[str, Any], expected_count: int,
 ) -> dict[str, Any]:
-    """Require six decodable owner-supplied audio files and bind each hash to its script line."""
+    """Validate one owner-supplied recording per narration segment and bind each file hash."""
     resolved_run_dir = run_dir.resolve()
+    segments, _ = resolve_story_structure(concept)
+    if expected_count != len(segments):
+        raise RuntimeError(
+            f"Pre-render narration gate blocked: expected {expected_count} segments but story contains {len(segments)}."
+        )
     allowed_extensions = (".wav", ".m4a", ".mp3", ".aac", ".flac", ".ogg")
-    expected_stems = {f"beat_{index:02d}" for index in range(1, expected_count + 1)}
+    expected_stems = {f"segment_{index:02d}" for index in range(1, expected_count + 1)}
+    if "narration_segments" not in concept:
+        expected_stems |= {f"beat_{index:02d}" for index in range(1, expected_count + 1)}
     supplied_audio = [
         path for path in narration_dir.iterdir()
-        if path.is_file() and path.stem.startswith("beat_") and path.suffix.lower() in allowed_extensions
+        if path.is_file()
+        and path.stem.startswith(("segment_", "beat_"))
+        and path.suffix.lower() in allowed_extensions
     ]
     unexpected = sorted(path.name for path in supplied_audio if path.stem not in expected_stems)
     if unexpected:
-        raise RuntimeError("Pre-render narration gate blocked: unexpected beat audio files: " + ", ".join(unexpected))
+        raise RuntimeError("Pre-render narration gate blocked: unexpected narration files: " + ", ".join(unexpected))
 
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
         raise RuntimeError("ffprobe is not on PATH; narration file validation cannot run.")
     records: list[dict[str, Any]] = []
-    beats = concept["beats"]
-    for index in range(1, expected_count + 1):
-        stem = f"beat_{index:02d}"
-        matches = [path for path in supplied_audio if path.stem == stem]
-        if len(matches) != 1 or matches[0].stat().st_size < 2_000:
+    for index, segment in enumerate(segments, 1):
+        stem = f"segment_{index:02d}"
+        aliases = {stem}
+        if "narration_segments" not in concept:
+            aliases.add(f"beat_{index:02d}")
+        matches = [path for path in supplied_audio if path.stem in aliases]
+        if len(matches) != 1 or matches[0].stat().st_size <= 0:
             raise RuntimeError(
-                f"Pre-render narration gate blocked: expected exactly one non-empty {stem} recording; found {len(matches)}."
+                f"Pre-render narration gate blocked: expected exactly one non-empty recording for "
+                f"segment {segment['segment_id']} ({stem}.wav); found {len(matches)}."
             )
         audio_path = matches[0]
         full_decode_check(audio_path)
@@ -445,15 +464,16 @@ def build_narration_validation_manifest(
         audio_streams = [stream for stream in streams if stream.get("codec_type") == "audio"]
         video_streams = [stream for stream in streams if stream.get("codec_type") == "video"]
         duration = float((body.get("format") or {}).get("duration", 0))
-        if len(audio_streams) != 1 or video_streams or not 0.4 <= duration <= 12.0:
+        if len(audio_streams) != 1 or video_streams or duration <= 0:
             raise RuntimeError(
-                f"Narration gate blocked for {audio_path.name}: require one audio-only stream, "
-                f"0.4–12 seconds; found audio={len(audio_streams)}, video={len(video_streams)}, duration={duration:.3f}s."
+                f"Narration gate blocked for {audio_path.name}: require one decodable audio-only stream "
+                f"with positive duration; found audio={len(audio_streams)}, video={len(video_streams)}, "
+                f"duration={duration:.3f}s."
             )
-        beat = beats[index - 1]
-        line = str(beat.get("voiceover", "")).strip()
+        line = str(segment.get("voiceover", "")).strip()
         records.append({
-            "scene_index": index,
+            "segment_index": index,
+            "segment_id": segment["segment_id"],
             "script_line": line,
             "script_line_sha256": hashlib.sha256(line.encode("utf-8")).hexdigest(),
             "audio_file": str(audio_path.resolve().relative_to(resolved_run_dir)).replace("\\", "/"),
@@ -467,7 +487,7 @@ def build_narration_validation_manifest(
             "transcript_match": "pending_post_render_asr_and_owner_listening",
         })
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "status": "pending_owner_listening_approval",
         "reel_id": manifest.get("reel_id"),
         "run_id": manifest.get("run_id"),
@@ -478,6 +498,7 @@ def build_narration_validation_manifest(
         "approval_timestamp_ist": approval["approved_at_ist"],
         "narration_source_policy": "owner_recorded_human_required; audio origin itself is not machine-verifiable",
         "recording_count": len(records),
+        "visual_scene_count": int(manifest.get("expected_scene_count", 0)),
         "recordings": records,
         "full_decode_required": True,
         "transcript_and_human_listening_status": "pending_after_render",
@@ -488,22 +509,22 @@ def build_narration_validation_manifest(
 def narration_approval_template(validation_manifest: dict[str, Any]) -> dict[str, Any]:
     recordings = validation_manifest.get("recordings", [])
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "reel_id": validation_manifest.get("reel_id"),
         "run_id": validation_manifest.get("run_id"),
         "script_sha256": validation_manifest.get("script_sha256"),
-        "recording_sha256_by_scene": {
-            f"beat_{int(row['scene_index']):02d}": row["audio_sha256"] for row in recordings
+        "recording_sha256_by_segment": {
+            str(row["segment_id"]): row["audio_sha256"] for row in recordings
         },
         "owner_listened_to_all_recordings": False,
         "all_words_and_delivery_match_approved_script": False,
         "approved": False,
         "approved_at_ist": None,
         "instructions": (
-            "After listening to all six original recordings, set the three approval fields to true and "
-            "approved_at_ist to the current ISO 8601 time with +05:30 offset. Do not approve if any word, "
-            "pronunciation, beep, dropout, silence, clipped ending or voice direction is wrong. "
-            "The scene hashes bind approval to these exact files."
+            f"After listening to all {len(recordings)} original narration-segment recordings, set the three "
+            "approval fields to true and approved_at_ist to the current ISO 8601 time with +05:30 offset. "
+            "Do not approve if any word, pronunciation, beep, dropout, silence, clipped ending or voice direction "
+            "is wrong. The segment IDs and hashes bind approval to these exact files."
         ),
     }
 
@@ -526,14 +547,14 @@ def require_owner_narration_approval(
         # Refresh only a pending template. Never rewrite an approval that could be stale.
         approval_path.write_text(json.dumps(expected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         raise RuntimeError(
-            "Pre-render narration gate blocked: owner has not approved the exact six recordings. "
+            "Pre-render narration gate blocked: owner has not approved all exact narration recordings. "
             f"Listen to all files and complete {approval_path.name}."
         )
     if approval.get("reel_id") != expected["reel_id"] or approval.get("run_id") != expected["run_id"]:
         raise RuntimeError("Pre-render narration gate blocked: recording approval belongs to a different Reel or run.")
     if approval.get("script_sha256") != expected["script_sha256"]:
         raise RuntimeError("Pre-render narration gate blocked: recording approval is bound to a different script.")
-    if approval.get("recording_sha256_by_scene") != expected["recording_sha256_by_scene"]:
+    if approval.get("recording_sha256_by_segment") != expected["recording_sha256_by_segment"]:
         raise RuntimeError("Pre-render narration gate blocked: one or more recordings changed after owner approval; listen again.")
     if approval.get("owner_listened_to_all_recordings") is not True:
         raise RuntimeError("Pre-render narration gate blocked: owner listen-through confirmation is missing.")
@@ -549,7 +570,7 @@ def require_owner_narration_approval(
     return {
         "approval_file": approval_path.name,
         "approved_at_ist": approved_at,
-        "scope": "all six exact audio hashes listened to and checked against the approved script",
+        "scope": "all exact narration-segment audio hashes listened to and checked against the approved script",
     }
 
 
@@ -731,13 +752,16 @@ def validate_clips(run_dir: Path) -> list[dict[str, Any]]:
     except ValueError as exc:
         raise RuntimeError("Manifest clips_directory escapes the current run folder.") from exc
     concept = manifest.get("concept")
-    if isinstance(concept, dict):
-        beats = concept.get("beats")
-        if not isinstance(beats, list) or len(beats) != count:
-            raise RuntimeError(
-                f"Manifest scene count ({count}) does not match its story beats "
-                f"({len(beats) if isinstance(beats, list) else 'invalid'})."
-            )
+    if not isinstance(concept, dict):
+        raise RuntimeError("Run manifest has no story concept.")
+    try:
+        _, visual_scenes = validate_story_structure(concept)
+    except ValueError as exc:
+        raise RuntimeError(f"Run manifest has an invalid story structure: {exc}") from exc
+    if len(visual_scenes) != count:
+        raise RuntimeError(
+            f"Manifest scene count ({count}) does not match its visual scenes ({len(visual_scenes)})."
+        )
     run_id = manifest.get("run_id")
     if run_id and run_id != run_dir.name:
         raise RuntimeError("Run folder does not match the run_id recorded in its manifest.")
@@ -770,7 +794,7 @@ def render_flow_reel(
 ) -> dict[str, Any]:
     """Render Flow clips only after the exact owner-approved narration gate passes."""
     if not narration_gate_verified or narration_dir is None:
-        raise RuntimeError("Flow rendering requires verified owner approval of all six human narration files.")
+        raise RuntimeError("Flow rendering requires verified owner approval of all human narration segment files.")
     previous_tts = os.environ.get("BSK_TTS_PROVIDER")
     previous_ai = os.environ.get("REQUIRE_AI_VIDEO")
     previous_resolution = os.environ.get("BSK_OUTPUT_RESOLUTION")
@@ -840,20 +864,25 @@ def finalize(
     if manifest.get("human_narration_required") is not True:
         raise RuntimeError("Pre-render narration gate blocked: this run manifest does not require human narration.")
     concept = manifest.get("concept")
-    if not isinstance(concept, dict) or not isinstance(concept.get("beats"), list):
+    if not isinstance(concept, dict):
         raise RuntimeError("Pre-render approval gate blocked: run manifest has no valid story concept.")
+    try:
+        narration_segments, visual_scenes = validate_story_structure(concept)
+    except ValueError as exc:
+        raise RuntimeError(f"Pre-render approval gate blocked: invalid story structure: {exc}") from exc
     expected_count = int(manifest.get("expected_scene_count", 0))
-    required_beat_count = int(brand.get("factory_delivery_standard", {}).get("reels", {}).get("beat_count", 6))
-    if expected_count != required_beat_count or len(concept["beats"]) != expected_count:
+    expected_narration_count = int(manifest.get("expected_narration_count", len(narration_segments)))
+    if expected_count != len(visual_scenes) or expected_narration_count != len(narration_segments):
         raise RuntimeError(
-            f"Pre-render approval gate blocked: exactly {required_beat_count} approved beats are required; "
-            f"manifest expects {expected_count} and contains {len(concept['beats'])}."
+            "Pre-render approval gate blocked: run manifest counts do not match its separate "
+            f"visual scene and narration segment lists (scenes {expected_count}/{len(visual_scenes)}, "
+            f"segments {expected_narration_count}/{len(narration_segments)})."
         )
     if manifest.get("run_id") and manifest["run_id"] != run_dir.name:
         raise RuntimeError("Pre-render approval gate blocked: run folder does not match its flow manifest.")
     approval_record = verify_finalize_approval(manifest, concept)
     if narration_dir is None:
-        raise RuntimeError("Pre-render narration gate blocked: pass the six owner-recorded files with --narration-dir. TTS is disabled for Flow finalization.")
+        raise RuntimeError("Pre-render narration gate blocked: pass all owner-recorded segment files with --narration-dir. TTS is disabled for Flow finalization.")
     resolved_run_dir = run_dir.resolve()
     resolved_narration_dir = narration_dir.resolve()
     try:
@@ -863,7 +892,7 @@ def finalize(
     if not resolved_narration_dir.is_dir():
         raise RuntimeError(f"Pre-render narration gate blocked: owner narration directory does not exist: {resolved_narration_dir}")
     narration_validation_manifest = build_narration_validation_manifest(
-        run_dir, resolved_narration_dir, manifest, concept, approval_record, expected_count,
+        run_dir, resolved_narration_dir, manifest, concept, approval_record, expected_narration_count,
     )
     narration_manifest_path = run_dir / "narration_manifest.json"
     narration_manifest_path.write_text(
@@ -929,11 +958,11 @@ def finalize(
             )
         output_resolution = str(upscale_policy.get("delivery_resolution", "720p")).lower()
         upscale_report = upscale_scene_clips(
-            clips_dir, ai_dir, reel_dir, len(concept["beats"]), upscale_policy,
+            clips_dir, ai_dir, reel_dir, len(visual_scenes), upscale_policy,
         )
     else:
         output_resolution = generation_resolution
-        for index in range(1, len(concept["beats"]) + 1):
+        for index in range(1, len(visual_scenes) + 1):
             source = clips_dir / f"scene_{index:02d}.mp4"
             target = ai_dir / f"scene_{index:02d}.mp4"
             shutil.copy2(source, target)

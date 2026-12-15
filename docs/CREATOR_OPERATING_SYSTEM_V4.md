@@ -16,7 +16,7 @@ Emotion must come from a specific human action or detail, not generic sad quotes
 
 ## Publishing rhythm
 - Two main Reels per week; one optional experimental Reel.
-- Typical story-led duration: 30–45 seconds, but shorter formats are valid when complete.
+- No fixed Reel duration: let the complete story's narration, visible action, pauses and ending determine runtime.
 - All posting slots use IST and remain experiments until supported by actual performance data.
 - Cross-post through Meta Business Suite to Facebook Page **Bina Shor Ke** and Instagram **rudra_20172012**.
 - No GitHub auto-publishing. Owner watches the full MP4 on a phone and makes the final publish decision.
@@ -42,10 +42,10 @@ Record real per-Reel views, reach, average watch time, completion rate, shares, 
 ## Weekly operating loop
 1. Research current trend/audio signals and record source/date; trends are inputs, not instructions to copy.
 2. Check the anti-repeat history and write a distinct story.
-3. Prepare hook, six-beat script, visual bible, full narration subtitles, caption and release metadata.
+3. Prepare the hook, adaptive narration segments, independent visual scenes and shot lists, full narration subtitles, caption and release metadata. Set structure and runtime from the story.
 4. Export scene prompts from `data/flow_story_manifest.json`.
 5. Generate using the owner's visible Google Flow browser session. Inspect live model, resolution, duration and exact credit total before one approval for that batch.
-6. Validate all clips, render locally, run technical/motion QA and assemble a private review kit.
+6. Validate every manifest-declared clip, render locally, run technical/motion QA and assemble a private review kit.
 7. Owner watches the full video and listens to the complete mix. Defects mean reject, not lower the QA bar.
 8. Owner publishes to both selected Meta destinations and records actual results.
 

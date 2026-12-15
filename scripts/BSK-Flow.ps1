@@ -89,7 +89,7 @@ function Invoke-Prepare {
     Write-Host "Prepared: $($run.FullName)"
     Write-Host "Open this repository as a trusted project in ChatGPT desktop/Codex."
     Write-Host "The local Flow agent task now continues through clip validation, render and private review-kit generation."
-    Write-Host "Only pause: visible Google sign-in and one approval for the exact six-scene batch cost."
+    Write-Host "Only pause: visible Google sign-in and one approval for the exact prepared batch cost."
     Write-Host "No Facebook/Instagram publishing is enabled."
 }
 

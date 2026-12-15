@@ -114,15 +114,16 @@ class FactoryLogicTests(unittest.TestCase):
 
     def test_second_draft_prompt_includes_previous_structural_feedback(self):
         concept = self.sample_concept()
-        feedback = "Beat 1 narration has 18 words; use 7-12 words."
+        feedback = "The cause of the character’s choice is unclear; establish the trigger."
         with patch.object(producer, "text_json", return_value=concept) as mocked:
             result = producer.generate_concept(
                 {"topics": [], "generated_count": 0, "performance": []},
                 "micro_story", producer.datetime.now(producer.TZ), 0,
                 correction_feedback=feedback,
             )
-        self.assertEqual(len(result["beats"]), 6)
-        self.assertIn("exactly 6 beats", mocked.call_args.args[1])
+        self.assertEqual(len(result["narration_segments"]), 6)
+        self.assertIn("no universal word count, beat count or runtime", mocked.call_args.args[1])
+        self.assertIn("visual_scenes", mocked.call_args.args[1])
         self.assertIn(feedback, mocked.call_args.args[1])
 
     def test_transient_provider_outage_stops_redundant_second_candidate(self):
@@ -173,33 +174,40 @@ class FactoryLogicTests(unittest.TestCase):
         concept["beats"][0]["overlay_type"] = "headline_overlay"
         with patch.object(producer, "text_json") as mocked:
             repaired = producer.repair_concept_structure(concept)
-        self.assertEqual(repaired["beats"][0]["overlay_type"], "keyword")
+        self.assertEqual(repaired["visual_scenes"][0]["overlay_type"], "keyword")
         mocked.assert_not_called()
 
-    def test_structural_repair_shortens_only_invalid_narration_lines(self):
+    def test_structural_repair_normalizes_legacy_beats_without_rewriting_script(self):
         concept = self.sample_concept()
-        concept["beats"][1]["voiceover"] = "आज सुबह उसने अपने पुराने दोस्त को बिना बताए बहुत देर तक स्टेशन के बाहर अकेले इंतजार करते देखा था।"
-        replacement = "आज उसने दोस्त को स्टेशन पर इंतजार करते देखा।"
-        with patch.object(producer, "text_json", return_value={"replacements": [{"beat": 2, "voiceover": replacement}]}) as mocked:
+        original_lines = [beat["voiceover"] for beat in concept["beats"]]
+        concept["beats"][0]["overlay_type"] = "headline_overlay"
+        with patch.object(producer, "text_json") as mocked:
             repaired = producer.repair_concept_structure(concept)
-        self.assertEqual(repaired["beats"][1]["voiceover"], replacement)
-        self.assertEqual(repaired["beats"][0]["voiceover"], self.sample_concept()["beats"][0]["voiceover"])
-        self.assertTrue(5 <= len(replacement.split()) <= 9)
-        mocked.assert_called_once()
+        self.assertEqual([item["voiceover"] for item in repaired["narration_segments"]], original_lines)
+        self.assertEqual(len(repaired["visual_scenes"]), len(original_lines))
+        self.assertEqual(repaired["visual_scenes"][0]["overlay_type"], "keyword")
+        mocked.assert_not_called()
 
-    def test_structural_repair_rejects_a_still_overlong_ai_rewrite(self):
-        concept = self.sample_concept()
-        concept["beats"][1]["voiceover"] = "आज सुबह उसने अपने पुराने दोस्त को बिना बताए बहुत देर तक स्टेशन के बाहर अकेले इंतजार करते देखा था।"
-        too_long = "आज सुबह उसने अपने पुराने दोस्त को स्टेशन के बाहर बहुत देर तक अकेले इंतजार करते हुए देखा था।"
-        with patch.object(producer, "text_json", return_value={"replacements": [{"beat": 2, "voiceover": too_long}]}):
-            with self.assertRaisesRegex(ValueError, "left Beat 2 at"):
-                producer.repair_concept_structure(concept)
-
-    def test_concept_validation_requires_exactly_six_beats(self):
-        concept = self.sample_concept()
-        concept["beats"] = concept["beats"][:5]
-        with self.assertRaisesRegex(ValueError, "exactly 6 beats"):
-            producer.validate_concept_shape(concept)
+    def test_concept_validation_accepts_story_specific_counts_and_natural_line_lengths(self):
+        for count in (3, 4, 6, 8, 10):
+            with self.subTest(count=count):
+                concept = self.sample_concept()
+                base = dict(concept["beats"][0])
+                concept["beats"] = []
+                for index in range(count):
+                    beat = dict(base)
+                    line = f"पल {index + 1} बदला।"
+                    beat.update({
+                        "voiceover": line, "screen_text": line,
+                        "visual_query": f"distinct action {index + 1}",
+                        "visual_direction": f"story beat purpose {index + 1}",
+                        "overlay_text": "",
+                    })
+                    concept["beats"].append(beat)
+                concept["hook"] = concept["beats"][0]["voiceover"]
+                producer.validate_concept_shape(concept)
+                self.assertEqual(len(concept["narration_segments"]), count)
+                self.assertEqual(len(concept["visual_scenes"]), count)
 
     def test_repeated_lived_in_detail_is_rejected(self):
         history = [{"human_detail": "A half-filled notebook left open beside a cooling cup of tea"}]

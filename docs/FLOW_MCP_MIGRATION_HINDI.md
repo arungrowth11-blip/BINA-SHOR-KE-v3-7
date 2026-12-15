@@ -22,7 +22,7 @@ Repository को trusted project की तरह ChatGPT desktop/Codex मे�
 1. MCP health check और tools list करें।
 2. Sign-in केवल owner visible browser में करे; password, OTP, cookies या recovery codes कभी share न करे।
 3. एक Flow project खोलकर live UI inspect करें और आज उपलब्ध model चुनें।
-4. छह-beat script को owner से approve कराएँ। पहले उसी script की voice audition या owner-recorded narration लें। गलत उच्चारण, voice/character mismatch या flat delivery हो तो यहीं रुकें; कोई Flow job न बनाएँ।
+4. Story-driven script को owner से approve कराएँ। Narration segments और visual scenes की संख्या कहानी तय करे; दोनों को stable IDs से जोड़ें। उसी exact script की voice audition या owner-recorded narration लें। गलत उच्चारण, voice/character mismatch या flat delivery हो तो यहीं रुकें; कोई Flow job न बनाएँ।
 5. हर scene prompt prepare करें। Reference-image binding तभी claim करें जब MCP tool उसे support करे और binding verify हो।
 6. Model, duration, resolution, per-scene cost और total cost itemise करें।
 7. Owner की एक explicit approval exact batch को authorize करती है। Settings या cost बदले तो approval फिर चाहिए।
@@ -33,14 +33,14 @@ Repository को trusted project की तरह ChatGPT desktop/Codex मे�
 
 ## Post-production और QA
 - Flow finalizer owner-recorded human narration, BINA SHOR KE branding, Devanagari subtitles और technical/motion QA जोड़ता है।
-- Finalizer script और voice-audition approval को source manifest से hash सहित दोबारा जाँचता है। छह audio files decode/hash होने के बाद `narration_manifest.json` और `narration_approval.json` बनते हैं। पहले run पर finalizer रुकता है; owner हर exact recording सुनकर, शब्द और delivery जाँचकर, timestamps सहित hash-bound approval भरता है और फिर finalize दोबारा चलाता है।
+- Finalizer script और voice-audition approval को source manifest से hash सहित दोबारा जाँचता है। हर narration segment की exact audio file decode/hash होने के बाद `narration_manifest.json` और `narration_approval.json` बनते हैं। पहले run पर finalizer रुकता है; owner हर exact recording सुनकर, शब्द और delivery जाँचकर, timestamps सहित hash-bound approval भरता है और फिर finalize दोबारा चलाता है।
 - Flow render path verified recording approval के बिना start नहीं होता और AI-video route में TTS fallback निषिद्ध है। File decode पास होना human origin या सही pronunciation का प्रमाण नहीं है।
 - Flow clips 360p पर generate होते हैं। Finalizer पहले source clips को untouched रखकर local-only upscale करता है: Video2X + general `realesrgan-plus` उपलब्ध हो और प्रति scene 120 सेकंड में पूरा हो तो AI pass, उसके बाद exact 720×1280 delivery size; tool absent/slow/fail हो तो FFmpeg Lanczos resize और report में साफ़ `resize_only` status। कोई cloud upload या service credit नहीं। Subtitle/wordmark post-production में 720p पर जोड़े जाते हैं।
 - Owner scene-wise 360p source और 720p derivative को compare करे। Face/hand/prop में fabricated detail, shimmer, ringing या subtitle halo दिखे तो affected scene वापस source से render हो। 720p dimensions detail recovery का प्रमाण नहीं हैं। `upscale_report.json` में source/output hashes, model/engine, fallback reason और service-credit count होता है।
 - Indus Pocket-TTS की synthetic female Inaya voice इस account की rejected default है; उसे अपने-आप न चुनें। किसी अन्य synthetic voice के लिए उसी exact script की audition और owner approval पहले चाहिए।
 - भावनात्मक कहानी में narrator की उम्र, दृष्टिकोण, gender और delivery पहले तय करें। गलत उच्चारण, beep, dropout, clipped ending या character mismatch release रोकते हैं।
-- छह approved human line recordings `narration_recordings/beat_01.wav` से `beat_06.wav` तक किसी Flow generation job से पहले रखें। Written line, recording और subtitle शब्द-दर-शब्द मिलें।
-- Final render से पहले उन छह exact audio hashes की अलग owner listen-through approval भी चाहिए; audio बदलने पर पुरानी approval अमान्य है।
+- हर narration segment की एक approved human recording `narration_recordings/segment_01.wav` से आगे क्रम में रखें। Flow job से पहले Written line, recording और subtitle शब्द-दर-शब्द मिलें।
+- Final render से पहले सभी exact narration-file hashes की अलग owner listen-through approval भी चाहिए; audio बदलने पर पुरानी approval अमान्य है।
 - Flow credit approval से पहले पूरा script, voice audition, storyboard और सभी itemised live costs एक साथ owner को दिखाएँ। Exact settings/price बदलें तो नया approval लें।
 - FFprobe file integrity, portrait 9:16 ratio, duration और scene completeness जाँचता है।
 - Visual-AI/ASR unavailable हों तो pending/manual review लिखें; pass न मानें। ASR outage का अर्थ narration verified नहीं है।

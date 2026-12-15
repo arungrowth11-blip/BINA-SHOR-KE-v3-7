@@ -17,7 +17,7 @@
 - Verify the current model, resolution, duration and credit cost in the visible UI; do not hard-code retired model names.
 
 ## Reel requirements
-- Vertical 9:16; six separate story beats unless the approved manifest says otherwise.
+- Vertical 9:16; choose narration-segment and visual-scene counts for each story. Keep the two collections separate and map them by stable IDs; do not impose a universal count, word limit or Reel duration.
 - Preserve character identity, age, face, clothing, props, lighting, room layout and visual bible across scenes. Never claim reference-image binding unless confirmed.
 - Premium expressive 3D stylised-realistic animation with body acting, visible movement and cinematic camera motion. No still slides, parallax-only clips or static camera pans.
 - No generated text, subtitles, logos or watermarks in source clips. Add wordmark, Devanagari subtitles, overlays and cover in post.
@@ -26,7 +26,7 @@
 - Validate and finalize only through `flow_mcp_pipeline.py`. Missing/corrupt/short/wrong-ratio scenes or failed technical/motion QA block the review kit.
 - Visual-AI/ASR outages are pending human review, never passes. Require owner to watch every scene and listen to the complete narration.
 - Keep generated media under ignored `output/`; never commit credentials, browser profiles, cookies, TTS weights or local MCP state.
-- Before rendering, finalization must re-check source script/voice audition approval hashes and validate exactly six owner recordings. It writes a hash-bound narration_approval.json gate; the owner must listen to every recording and explicitly approve the exact files before re-running finalization.
+- Before rendering, finalization must re-check source script/voice audition approval hashes and validate one owner recording for every narration segment in the run manifest. It writes a hash-bound narration_approval.json gate; the owner must listen to every exact recording and explicitly approve those files before re-running finalization.
 - REQUIRE_AI_VIDEO=1 must reject rendering without the verified narration gate and must never fall back to TTS.
 - Private review kit only. Facebook/Instagram publishing remains manual and owner-approved; never publish from a GitHub workflow. No auto-publishing. No paid API fallback.
 
@@ -44,11 +44,11 @@
 - Record actual insights in `data/performance_log.csv`; do not infer missing numbers.
 
 ## Operating mode
-Automate preparation, prompt continuity, integrity checks, editing and review. Pause for owner actions that cannot be delegated: exact script/voice approval, listen-through approval of all six hash-bound human recordings, visible Google sign-in, exact Flow credit approval, complete phone playback and separate publish approval.
+Automate preparation, prompt continuity, integrity checks, editing and review. Pause for owner actions that cannot be delegated: exact script/voice approval, listen-through approval of all hash-bound human narration recordings, visible Google sign-in, exact Flow credit approval, complete phone playback and separate publish approval.
 
 ## Local Hindi voice
 - Emotional Hindi stories use owner-approved human narration by default. The installed Indus Pocket-TTS voice (Inaya) is a rejected fallback for this account unless the owner auditions and approves the exact script sample.
 - Do not silently substitute another voice or a hosted paid API. Keep lines conversational and require a full human listening check.
-- The exact six human recordings also need an owner listen-through approval bound to their SHA-256 hashes before any final render. A valid codec/decode check does not establish that an audio file is human-recorded or error-free.
+- Every exact human narration recording also needs an owner listen-through approval bound to its SHA-256 hash before any final render. A valid codec/decode check does not establish that an audio file is human-recorded or error-free.
 - Model weights require CC-BY-4.0 attribution; see `docs/THIRD_PARTY_NOTICES.md`.
 

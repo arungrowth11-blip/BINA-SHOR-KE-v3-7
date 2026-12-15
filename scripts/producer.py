@@ -35,6 +35,11 @@ from zoneinfo import ZoneInfo
 import requests
 from PIL import Image, ImageDraw, ImageFont
 
+try:
+    from .story_structure import resolve_story_structure, validate_story_structure
+except ImportError:  # direct script and legacy task invocations
+    from story_structure import resolve_story_structure, validate_story_structure
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "output"
 HISTORY_PATH = ROOT / "data" / "history.json"
@@ -629,7 +634,7 @@ def generate_concept(
     visual_identity = creator_brand.get("visual_identity", {})
     brand_visual_style = str(visual_identity.get("default_style", "expressive cinematic stylised-realistic 3D animation"))
     visual_style = os.getenv("BSK_VISUAL_STYLE", "").strip() or brand_visual_style
-    system = """You are the lead screenwriter of BINA SHOR KE. Write a tiny human film, not a motivational post disguised as cinema. The viewer should recognise a real feeling before they recognise the message. Prioritise emotional truth, subtext, human contradiction, consequence and restraint. Begin from a specific person in a specific ordinary moment with a concrete want, pressure or misunderstanding. Let an action, object, omission or choice carry meaning. Do not explain emotions that the image can show. Never make every character a saint or villain; give people mixed motives and believable limits. The ending must be earned by earlier details and leave a small aftertaste—not a lecture, slogan, twist for its own sake, or forced tearjerker. Avoid ready-made moral lines such as 'ज़िंदगी यही सिखाती है', 'अपनों की कदर', 'वक्त सब सिखा देता है', 'कभी-कभी खामोशी', and other interchangeable motivational clichés. Do not rely on poverty porn, illness/death reveals, abandoned-child twists, rich-vs-poor humiliation, miracle coincidences or manipulative guilt. Do not repeatedly use a phone notification, rain, a letter, an old person or a missed call as the reveal; only use such devices when causally essential and fresh. Vary sentence length, syntax, silence and point of view. Spoken Hindi must sound like a thoughtful person speaking—not translated English, formal essay Hindi or artificial shayari. Use simple vivid words, idiomatic Devanagari and natural pauses; Hinglish only when an actual speaker would use it. Give every beat a distinct vocal delivery direction (e.g. matter-of-fact, held-back hurt, a little hesitation, quiet relief); never instruct exaggerated crying or melodrama. Output valid JSON only. Do not imitate any creator, film, book, song or viral script. Avoid fake factual claims, medical/legal/financial advice, real allegations, identifiable real people, copyrighted lyrics, rage bait, deceptive hooks and forced engagement bait. Fictional stories must never be presented as verified true events. Every beat must advance a causal story, reveal information, change the audience's interpretation, or earn the ending. Visual prompts follow the configured owner-selected visual style for this run: one physically plausible action, shot size/lens, controlled camera movement, motivated practical light, realistic materials and restrained grade. Never ask the model to render words, subtitles, logos or watermarks. Avoid complex hand interactions, fast choreographed movement, multiple speaking faces, visible brand marks and impossible actions. Keep recurring subject/clothes/setting consistent; prefer partial profiles, backs, silhouettes and object-led scenes when faces are not essential. Each Reel must be understandable without sound. Editorial scores are quality controls, not a Meta monetization/recommendation guarantee."""
+    system = """You are the lead screenwriter of BINA SHOR KE. Write a tiny human film, not a motivational post disguised as cinema. The viewer should recognise a real feeling before they recognise the message. Prioritise emotional truth, subtext, human contradiction, consequence and restraint. Begin from a specific person in a specific ordinary moment with a concrete want, pressure or misunderstanding. Let an action, object, omission or choice carry meaning. Do not explain emotions that the image can show. Never make every character a saint or villain; give people mixed motives and believable limits. The ending must be earned by earlier details and leave a small aftertaste—not a lecture, slogan, twist for its own sake, or forced tearjerker. Avoid ready-made moral lines such as 'ज़िंदगी यही सिखाती है', 'अपनों की कदर', 'वक्त सब सिखा देता है', 'कभी-कभी खामोशी', and other interchangeable motivational clichés. Do not rely on poverty porn, illness/death reveals, abandoned-child twists, rich-vs-poor humiliation, miracle coincidences or manipulative guilt. Do not repeatedly use a phone notification, rain, a letter, an old person or a missed call as the reveal; only use such devices when causally essential and fresh. Vary sentence length, syntax, silence and point of view. Spoken Hindi must sound like a thoughtful person speaking—not translated English, formal essay Hindi or artificial shayari. Use simple vivid words, idiomatic Devanagari and natural pauses; Hinglish only when an actual speaker would use it. Give every narration segment a distinct vocal delivery direction (e.g. matter-of-fact, held-back hurt, a little hesitation, quiet relief); never instruct exaggerated crying or melodrama. Output valid JSON only. Do not imitate any creator, film, book, song or viral script. Avoid fake factual claims, medical/legal/financial advice, real allegations, identifiable real people, copyrighted lyrics, rage bait, deceptive hooks and forced engagement bait. Fictional stories must never be presented as verified true events. Every narration segment and visual scene must advance the causal story, reveal information, change the audience's interpretation, or earn the ending. Visual prompts follow the configured owner-selected visual style for this run: one physically plausible action, shot size/lens, controlled camera movement, motivated practical light, realistic materials and restrained grade. Never ask the model to render words, subtitles, logos or watermarks. Avoid complex hand interactions, fast choreographed movement, multiple speaking faces, visible brand marks and impossible actions. Keep recurring subject/clothes/setting consistent; prefer partial profiles, backs, silhouettes and object-led scenes when faces are not essential. Each Reel must be understandable without sound. Editorial scores are quality controls, not a Meta monetization/recommendation guarantee."""
     pillar_rules = {
         "micro_story": "Create a compact fictional everyday story about human choices: trust, work, family, friendship, responsibility, misunderstanding, dignity, kindness or boundaries. Include a conflict, a consequential turn and an earned payoff. Avoid gender stereotypes and moralising.",
         "cinematic_moment": "Create a compact cinematic mini-story using everyday environments and objects with a genuine reveal or re-interpretation. The aesthetic must serve the story; no random pretty footage plus vague quote.",
@@ -638,14 +643,14 @@ def generate_concept(
     user = f"""Build Reel #{int(history.get('generated_count', 0)) + index + 1} for {PILLAR_LABELS[pillar]}.
 
 PILLAR BRIEF: {pillar_rules[pillar]}
-OWNER-LOCKED STORY PREMISE (must preserve title, characters, six-beat causal sequence and comic reveal; do not replace with another story): {locked_story_brief or 'No owner-locked premise.'}
+OWNER-LOCKED STORY PREMISE (preserve its characters, causal spine and earned payoff; do not replace it with another story): {locked_story_brief or 'No owner-locked premise.'}
 OWNER-LOCKED VISUAL STYLE: {visual_style}. Use only the recurring people and wardrobe specified in the visual bible; do not invent extra characters. Give every shot a visible action, readable body language or purposeful object movement. Do not force a face into an object-led shot. No static pose, parallax or 2.5D slideshow.
 PLANNED PUBLISH SLOT (test, not a guarantee): {slot.strftime('%A %d %B %Y, %I:%M %p IST')}
 Brand promise: 'कम शब्द। साफ़ कहानी। ऐसा अर्थ जो याद रहे।'
 NARRATIVE ENGINE TO EXPLORE (do not use it as a formula): {narrative_engine}. If this feels forced for the pillar, use a fresh variation but avoid the recent engines {json.dumps(recent_engines, ensure_ascii=False)}.
-Human-depth test: name a small human_detail (an observable gesture, object, unfinished task, habit or sensory detail) that feels lived-in; state the character_contradiction (what they want versus what they do or cannot say); identify the cost_of_choice (a small, believable consequence); let the audience infer emotion from behaviour; let the final line change the meaning of an earlier detail. Do not end with a generic moral. Avoid repeating recent story anchors {json.dumps(recent_story_anchors, ensure_ascii=False)}. One brief line of natural direct speech is allowed only when a real person would say it; do not turn every beat into a quote.
+Human-depth test: name a small human_detail (an observable gesture, object, unfinished task, habit or sensory detail) that feels lived-in; state the character_contradiction (what they want versus what they do or cannot say); identify the cost_of_choice (a small, believable consequence); let the audience infer emotion from behaviour; let the final narration change the meaning of an earlier detail. Do not end with a generic moral. Avoid repeating recent story anchors {json.dumps(recent_story_anchors, ensure_ascii=False)}. One brief line of natural direct speech is allowed only when a real person would say it; do not turn every beat into a quote.
 Target audience hypothesis: Hindi-understanding adults across genders, regions and life stages who enjoy grounded stories about everyday decisions, relationships, work, trust, digital life and useful habits. Do not write only for men or only for romance audiences.
-Duration target: 24–30 seconds. Use exactly 6 beats. CRITICAL SPOKEN-LINE LIMIT: each line must contain 5–9 whitespace-separated Hindi words; total narration must be 36–48 words. These limits protect clarity; never pad a line to meet them. Read every line aloud as natural everyday Hindi and replace tongue-twisting, ambiguous or formal wording. Build one clear cause-and-effect chain; every change of mind must have an audible or visible trigger. Keep first-person/third-person consistent. Avoid putting quoted character dialogue in a mismatched narrator's voice. The owner approves the script and a suitable voice audition before any Flow job or credit spend.
+Choose the number of narration segments and visual scenes that best serve this story; there is no universal word count, beat count or runtime. Keep narration segments separate from visual scenes and connect them by IDs: one narration segment may carry across consecutive scenes, and one scene may support multiple segments. Include all mapping IDs. Use natural spoken Hindi, not padded lines. Read every line aloud and replace tongue-twisting, ambiguous or formal wording. Build a clear cause-and-effect chain; every change of mind needs an audible or visible trigger. Let measured narration, scene action, pauses and ending determine actual duration. Keep point of view consistent. The owner approves the exact script and matching voice audition before Flow credit approval.
 
 PREVIOUS STRUCTURAL FEEDBACK (must be corrected in this candidate): {correction_feedback or 'No previous candidate feedback.'}
 
@@ -668,10 +673,13 @@ Return one JSON object with exactly these fields:
   "human_detail": "one small, observable, non-generic lived-in detail used in the story",
   "character_contradiction": "what the main character wants versus what they do, avoid or cannot say",
   "cost_of_choice": "the believable small price or consequence of the character's choice",
-  "hook": "a compelling first-screen line, 3–8 Hindi words, no deceptive promise",
+  "hook": "the exact first narration subtitle; no deceptive promise",
   "visual_bible": "consistent visual language, scene setting, lighting and any recurring non-identifiable character details",
-  "beats": [
-    {{"voiceover":"spoken line in natural Hindi", "voice_direction":"brief restrained acting direction for this line", "screen_text":"exactly the complete spoken line, max 2 readable lines", "visual_query":"3–7 English keywords describing the shot", "visual_direction":"what new information or emotion this shot contributes", "video_prompt":"100–160 words in English describing one {visual_style}, physically plausible vertical film shot; clear subject, one action, shot size/lens, camera movement, light source, material texture, ambient detail, continuity, restrained colour grade; explicitly no text, subtitles, logo or watermark", "overlay_type":"keyword", "overlay_text":"leave empty unless a label adds essential story information not already spoken"}}
+  "narration_segments": [
+    {{"segment_id":"stable_id", "voiceover":"complete spoken segment in natural Hindi", "voice_direction":"restrained delivery direction", "screen_text":"exact complete voiceover text", "visual_scene_ids":["one_or_more_scene_ids"]}}
+  ],
+  "visual_scenes": [
+    {{"scene_id":"stable_id", "narration_segment_ids":["one_or_more_segment_ids"], "duration_hint_seconds":null, "visual_query":"specific English shot summary", "visual_direction":"what this scene adds", "video_prompt":"production-ready vertical film shot plan; physically plausible action, composition, camera, motivated light, tactile details, continuity and no text/logo/watermark", "overlay_type":"keyword", "overlay_text":""}}
   ],
   "caption": "2–3 short natural lines, do not simply repeat the whole script",
   "hashtags": ["#BinaShorKe", "#relevant2", "#relevant3"],
@@ -679,7 +687,7 @@ Return one JSON object with exactly these fields:
   "posting_note": "one sentence explaining the test hypothesis for this reel"
 }}
 
-Rules: the first image and first line begin the story immediately, with no logo intro. Use exactly 6 beats and 36–48 spoken words; don't stretch the story. Each beat must add information or cause the next action. Before approval, answer: what makes the main character act now, what detail feels specific to this person, and how does the ending pay off that detail? Reject any unearned decision or generic moral. Keep the complete spoken line verbatim in screen_text; default to no extra overlay. The video_prompt must describe what is actually visible; never ask the model to render Hindi text. Use 3–5 relevant hashtags. Never force shares/comments or claim virality. Do not use copyrighted songs, movie clips or another creator's post. For fictional stories, communicate fiction appropriately. Return JSON only."""
+Rules: the first image and first narration begin the story immediately, with no logo intro. Choose a story-led structure; do not force any number of scenes, segments, words or seconds. Each narration segment must map to one or more consecutive visual scenes, and each scene must list every narration segment it supports. Each scene must add information, change the situation, or make the story legible. Before approval, answer: what makes the main character act now, what detail feels specific to this person, and how does the ending pay off that detail? Reject any unearned decision or generic moral. Keep the complete spoken line verbatim in screen_text; default to no extra overlay. The video_prompt must describe what is actually visible; never ask the model to render Hindi text. Use 3–5 relevant hashtags. Never force shares/comments or claim virality. Do not use copyrighted songs, movie clips or another creator's post. For fictional stories, communicate fiction appropriately. Return JSON only."""
 
     concept = text_json(system, user, temperature=0.85)
     forced_title = os.getenv("BSK_STORY_TITLE", "").strip()
@@ -690,27 +698,18 @@ Rules: the first image and first line begin the story immediately, with no logo 
     concept["series_name"] = SERIES_BY_PILLAR[pillar]
     concept["planned_publish_at"] = slot.isoformat()
     concept["planned_publish_label"] = slot.strftime("%a %d %b, %I:%M %p IST")
-    if isinstance(concept.get("beats"), list) and concept["beats"] and concept.get("hook"):
-        # The opening frame must display the promised hook; do not rely on a vague intro scene.
-        concept["beats"][0]["screen_text"] = str(concept["hook"]).strip()
+    if isinstance(concept.get("narration_segments"), list) and concept["narration_segments"] and concept.get("hook"):
+        # The opening frame and first narration must deliver the approved hook.
+        concept["narration_segments"][0]["screen_text"] = str(concept["hook"]).strip()
     concept = repair_concept_structure(concept)
     validate_concept_shape(concept)
     return concept
 
 
 def repair_concept_structure(concept: dict[str, Any]) -> dict[str, Any]:
-    """Apply safe local fixes, then make one constrained AI repair for narration length only.
-
-    Overlay type is a presentation enum, so an unknown value can safely fall back to
-    the neutral `keyword` style. Spoken narration is semantic content and is never
-    truncated locally; out-of-range lines receive one targeted rewrite request.
-    """
+    """Normalize presentation-only fields; never rewrite narration or impose a format."""
     if not isinstance(concept, dict):
         raise ValueError("Generated Reel must be a JSON object.")
-    beats = concept.get("beats")
-    if not isinstance(beats, list):
-        return concept  # The main validator emits the canonical schema error.
-
     allowed_overlay_types = {"message", "note", "step", "contrast", "keyword"}
     overlay_aliases = {
         "label": "keyword", "tag": "keyword", "text": "keyword",
@@ -718,133 +717,90 @@ def repair_concept_structure(concept: dict[str, Any]) -> dict[str, Any]:
         "fact": "note", "tip": "note", "context": "note",
         "number": "step", "comparison": "contrast", "compare": "contrast",
     }
-    for i, beat in enumerate(beats):
-        if not isinstance(beat, dict):
+    raw_scenes = concept.get("visual_scenes")
+    if not isinstance(concept.get("narration_segments"), list) and not isinstance(raw_scenes, list):
+        try:
+            legacy_segments, legacy_scenes = resolve_story_structure(concept)
+        except ValueError:
+            legacy_segments, legacy_scenes = [], []
+        if legacy_segments and legacy_scenes:
+            concept["narration_segments"] = legacy_segments
+            concept["visual_scenes"] = legacy_scenes
+            raw_scenes = legacy_scenes
+    if isinstance(raw_scenes, list):
+        candidates = raw_scenes
+    else:
+        candidates = concept.get("beats", [])
+    for index, scene in enumerate(candidates, 1):
+        if not isinstance(scene, dict):
             continue
-        raw_type = beat.get("overlay_type", "")
+        raw_type = scene.get("overlay_type", "")
         overlay_type = raw_type.strip().lower() if isinstance(raw_type, str) else ""
         if overlay_type not in allowed_overlay_types:
-            fallback = overlay_aliases.get(overlay_type, "keyword")
-            beat["overlay_type"] = fallback
-            log(f"Structural repair: Beat {i+1} overlay_type normalized to {fallback}.")
+            scene["overlay_type"] = overlay_aliases.get(overlay_type, "keyword")
         else:
-            beat["overlay_type"] = overlay_type
-
-    invalid_lines = []
-    for i, beat in enumerate(beats):
-        if not isinstance(beat, dict):
-            continue
-        voiceover = beat.get("voiceover")
-        if not isinstance(voiceover, str):
-            continue  # Main validator reports missing/invalid required fields.
-        word_count = len(voiceover.split())
-        if not 5 <= word_count <= 9:
-            invalid_lines.append({
-                "beat": i + 1,
-                "voiceover": voiceover,
-                "previous_line": beats[i - 1].get("voiceover", "") if i > 0 and isinstance(beats[i - 1], dict) else "",
-                "next_line": beats[i + 1].get("voiceover", "") if i + 1 < len(beats) and isinstance(beats[i + 1], dict) else "",
-                "word_count": word_count,
-            })
-
-    if invalid_lines:
-        repair_system = (
-            "You are a Hindi dialogue editor for short cinematic stories. "
-            "Rewrite only the specified narration lines. Preserve meaning, causal continuity "
-            "and natural spoken Hindi. Return valid JSON only."
-        )
-        repair_prompt = f"""Some narration lines failed a strict production timing check.
-
-Story title: {concept.get('title', '')}
-Story theme: {concept.get('theme', '')}
-Human detail: {concept.get('human_detail', '')}
-Character contradiction: {concept.get('character_contradiction', '')}
-
-Lines requiring repair (beat numbers are one-based):
-{json.dumps(invalid_lines, ensure_ascii=False)}
-
-For EVERY listed beat, return exactly one replacement line with 5–9 whitespace-separated Hindi words. Preserve the same event and causal meaning. Use everyday spoken Hindi. Do not add facts, use a moral slogan, or combine two sentences. Do not rewrite any other beat.
-Return exactly this JSON shape:
-{{"replacements":[{{"beat":1,"voiceover":"short natural Hindi line"}}]}}
-The replacements array must contain every requested beat exactly once and no other beat numbers."""
-        repaired = text_json(repair_system, repair_prompt, temperature=0.2)
-        replacements = repaired.get("replacements") if isinstance(repaired, dict) else None
-        expected = {int(item["beat"]) for item in invalid_lines}
-        if not isinstance(replacements, list):
-            raise ValueError("Targeted narration repair returned no replacements array.")
-        received: dict[int, str] = {}
-        for item in replacements:
-            if not isinstance(item, dict):
-                raise ValueError("Targeted narration repair returned a malformed replacement.")
-            beat_number = item.get("beat")
-            line = item.get("voiceover")
-            if isinstance(beat_number, bool) or not isinstance(beat_number, int) or not isinstance(line, str):
-                raise ValueError("Targeted narration repair returned an invalid beat number or line.")
-            if beat_number not in expected or beat_number in received:
-                raise ValueError("Targeted narration repair returned an unexpected or duplicate beat.")
-            line = line.strip()
-            repaired_word_count = len(line.split())
-            if not 5 <= repaired_word_count <= 9:
-                raise ValueError(
-                    f"Targeted narration repair left Beat {beat_number} at {repaired_word_count} words; "
-                    "the allowed range is 5–9."
-                )
-            received[beat_number] = line
-        if set(received) != expected:
-            missing = sorted(expected - set(received))
-            raise ValueError("Targeted narration repair omitted beat(s): " + ", ".join(map(str, missing)))
-        for beat_number, line in received.items():
-            beats[beat_number - 1]["voiceover"] = line
-            log(f"Structural repair: Beat {beat_number} narration shortened and revalidated.")
-
+            scene["overlay_type"] = overlay_type
+        scene.setdefault("overlay_text", "")
     return concept
 
 
 def validate_concept_shape(concept: dict[str, Any]) -> None:
-    required = ["title", "theme", "hook", "beats", "caption", "hashtags", "cover_text", "visual_bible", "share_reason", "narrative_engine", "emotional_aftertaste", "human_detail", "character_contradiction", "cost_of_choice"]
-    missing = [k for k in required if not concept.get(k)]
+    if "narration_segments" not in concept and "visual_scenes" not in concept and "beats" in concept:
+        repair_concept_structure(concept)
+    required = [
+        "title", "theme", "hook", "narration_segments", "visual_scenes", "caption",
+        "hashtags", "cover_text", "visual_bible", "share_reason", "narrative_engine",
+        "emotional_aftertaste", "human_detail", "character_contradiction", "cost_of_choice",
+    ]
+    missing = [key for key in required if not concept.get(key)]
     if missing:
         raise ValueError("Generated concept misses required fields: " + ", ".join(missing))
-    if not isinstance(concept["beats"], list) or len(concept["beats"]) != 6:
-        raise ValueError("Reel must contain exactly 6 beats (one cinematic shot per beat; weekly GPU budget is 18 shots max).")
+    try:
+        narration_segments, visual_scenes = validate_story_structure(concept)
+    except ValueError as exc:
+        raise ValueError(f"Generated concept has an invalid adaptive story structure: {exc}") from exc
+    if str(concept["hook"]).strip() != str(narration_segments[0]["screen_text"]).strip():
+        raise ValueError("Opening hook must match the first complete narration subtitle.")
     allowed_overlay_types = {"message", "note", "step", "contrast", "keyword"}
-    for i, beat in enumerate(concept["beats"]):
-        beat.setdefault("voice_direction", "Natural, calm Hindi narration; restrained and conversational.")
-        beat.setdefault("overlay_text", "")
-        beat.setdefault("overlay_type", "keyword")
-        for key in ("voiceover", "screen_text", "visual_query", "visual_direction", "video_prompt"):
-            if not isinstance(beat.get(key), str) or not beat[key].strip():
-                raise ValueError(f"Beat {i+1} misses {key}.")
-        if not isinstance(beat["overlay_text"], str) or not isinstance(beat["overlay_type"], str):
-            raise ValueError(f"Beat {i+1} overlay fields must be strings.")
-        if beat["overlay_type"] not in allowed_overlay_types:
-            raise ValueError(f"Beat {i+1} has an unsupported overlay_type.")
-        spoken_words = len(beat["voiceover"].split())
-        if not 5 <= spoken_words <= 9:
-            raise ValueError(f"Beat {i+1} narration has {spoken_words} words; use 5–9 everyday spoken Hindi words so the line is clear in one short shot.")
-        if len(beat["screen_text"]) > 70 or len(beat["overlay_text"]) > 42:
-            raise ValueError(f"Beat {i+1} text exceeds mobile-safe limits.")
-        prompt_words = len(beat["video_prompt"].split())
-        if not 55 <= prompt_words <= 180 or len(beat["video_prompt"]) > 1600:
-            raise ValueError(f"Beat {i+1} video_prompt has {prompt_words} words; use 55–180 concrete words for a cinematic shot.")
-        lowered_prompt = beat["video_prompt"].lower()
+    for index, segment in enumerate(narration_segments, 1):
+        direction = segment.get("voice_direction")
+        if not isinstance(direction, str) or not direction.strip():
+            raise ValueError(f"Narration segment {index} is missing voice_direction.")
+    for index, scene in enumerate(visual_scenes, 1):
+        overlay_text = scene.get("overlay_text", "")
+        overlay_type = scene.get("overlay_type", "keyword")
+        if not isinstance(overlay_text, str) or not isinstance(overlay_type, str):
+            raise ValueError(f"Visual scene {index} overlay fields must be strings.")
+        if overlay_type not in allowed_overlay_types:
+            raise ValueError(f"Visual scene {index} has an unsupported overlay_type.")
+        prompt = str(scene.get("video_prompt", "")).strip()
+        prompt_words = len(prompt.split())
+        if not 55 <= prompt_words <= 250 or len(prompt) > 2400:
+            raise ValueError(
+                f"Visual scene {index} video_prompt has {prompt_words} words; "
+                "provide a concrete production-ready visual plan."
+            )
+        lowered_prompt = prompt.lower()
         for forbidden in ("subtitle overlay", "watermark text", "show the words", "write a caption"):
             if forbidden in lowered_prompt:
-                raise ValueError(f"Beat {i+1} video prompt risks text artifacts: {forbidden}.")
-        # The custom editorial layer must add information/context, not simply duplicate the subtitle.
-        overlay_norm = normalize_for_similarity(beat["overlay_text"])
-        screen_norm = normalize_for_similarity(beat["screen_text"])
-        voice_norm = normalize_for_similarity(beat["voiceover"])
-        if screen_norm != voice_norm:
-            raise ValueError(f"Beat {i+1} subtitle must match the complete spoken line word-for-word.")
-        if overlay_norm and (overlay_norm == screen_norm or overlay_norm in voice_norm and len(overlay_norm.split()) >= 4):
-            raise ValueError(f"Beat {i+1} overlay repeats the narration instead of adding creative context.")
-    overlay_texts = [normalize_for_similarity(b["overlay_text"]) for b in concept["beats"] if b["overlay_text"].strip()]
-    if overlay_texts and len(set(overlay_texts)) < max(1, len(overlay_texts) - 1):
-        raise ValueError("Too many repeated editorial overlays; every beat must add distinct context.")
-    visual_queries = [normalize_for_similarity(b["visual_query"]) for b in concept["beats"]]
-    if len(set(visual_queries)) < max(3, len(visual_queries) - 1):
-        raise ValueError("Too many repeated visual queries; each shot must serve a distinct story beat.")
+                raise ValueError(f"Visual scene {index} prompt risks text artifacts: {forbidden}.")
+        overlay_norm = normalize_for_similarity(overlay_text)
+        related_text = " ".join(
+            str(segment.get("voiceover", "")) for segment in narration_segments
+            if segment["segment_id"] in scene["narration_segment_ids"]
+        )
+        related_norm = normalize_for_similarity(related_text)
+        if overlay_norm and (
+            overlay_norm == related_norm
+            or overlay_norm in related_norm and len(overlay_norm.split()) >= 4
+        ):
+            raise ValueError(f"Visual scene {index} overlay repeats narration instead of adding context.")
+    overlays = [
+        normalize_for_similarity(scene.get("overlay_text", ""))
+        for scene in visual_scenes if str(scene.get("overlay_text", "")).strip()
+    ]
+    if overlays and len(set(overlays)) < max(1, len(overlays) - 1):
+        raise ValueError("Too many repeated editorial overlays; each used overlay must add distinct context.")
     if not isinstance(concept["hashtags"], list):
         concept["hashtags"] = []
     if len(concept["hashtags"]) > 5:
@@ -854,14 +810,9 @@ def validate_concept_shape(concept: dict[str, Any]) -> None:
     if not any(str(tag).lower() == "#binashorke" for tag in concept["hashtags"]):
         concept["hashtags"].insert(0, "#BinaShorKe")
         concept["hashtags"] = concept["hashtags"][:5]
-    concept["hashtags"] = [str(t).strip().replace(" ", "") for t in concept["hashtags"]]
-    total_words = len(" ".join(b.get("voiceover", "") for b in concept["beats"]).split())
-    if not 36 <= total_words <= 48:
-        raise ValueError(f"Voice-over has {total_words} words; the clarity-first production range is 36–48 natural spoken words.")
-    hook_word_count = len(str(concept["hook"]).split())
-    if len(concept["hook"]) > 70 or not 3 <= hook_word_count <= 8:
-        raise ValueError("Hook must be a clear 3–8-word first-screen line and under 70 characters.")
-
+    concept["hashtags"] = [str(tag).strip().replace(" ", "") for tag in concept["hashtags"]]
+    if not str(concept.get("hook", "")).strip():
+        raise ValueError("The opening hook cannot be empty.")
 
 def judge_concept(concept: dict[str, Any]) -> dict[str, Any]:
     system = (
@@ -891,8 +842,8 @@ Approve only if average >= {minimum_average:.1f}, every score >= {minimum_dimens
 
 def revise_concept(concept: dict[str, Any], review: dict[str, Any], history: dict[str, Any], slot: datetime) -> dict[str, Any]:
     notes = review.get("revision_notes", []) if isinstance(review, dict) else []
-    prompt = f"""Revise this Reel using the specific editorial critique. Do not merely paraphrase it. Preserve the useful core only if original enough; replace the angle completely if needed. Return the full production JSON schema including share_reason, visual_bible, narrative_engine, emotional_aftertaste, human_detail, character_contradiction, cost_of_choice and every beat's voice_direction, video_prompt, overlay_type and overlay_text. Use exactly 6 beats; keep each voiceover line to 5–9 natural Hindi words and total narration to 36–48 words. Keep screen_text identical to the whole spoken line. Every change of mind needs a clear cause; choose a consistent narrator/character point of view. Leave overlay_text empty unless essential to comprehension. Each video_prompt must describe one physically plausible 9:16 shot with a single action, practical light, camera/lens language, tactile details, no generated text/logo/watermark, and continuity with visual_bible.
-OWNER-LOCKED STORY PREMISE (must preserve the same six-beat story and reveal): {os.getenv("BSK_STORY_BRIEF", "").strip()}
+    prompt = f"""Revise this Reel using the specific editorial critique. Do not merely paraphrase it. Preserve the useful core only if original enough; replace the angle completely if needed. Return the full adaptive production JSON schema including separate narration_segments and visual_scenes, their reciprocal IDs, share_reason, visual_bible, narrative_engine, emotional_aftertaste, human_detail, character_contradiction and cost_of_choice. Choose variable segment and scene counts to fit the story; do not enforce a word-count or duration range. Keep each screen_text identical to its complete voiceover segment. Every change of mind needs a clear cause; choose a consistent narrator/character point of view. Leave overlay_text empty unless essential to comprehension. Each visual prompt must describe physically plausible action, camera, light, continuity and no generated text/logo/watermark.
+OWNER-LOCKED STORY PREMISE (preserve the same story, causal spine and earned payoff): {os.getenv("BSK_STORY_BRIEF", "").strip()}
 OWNER-LOCKED VISUAL STYLE: {os.getenv("BSK_VISUAL_STYLE", "").strip()}
 CURRENT DRAFT: {json.dumps(concept, ensure_ascii=False)}
 REVIEW NOTES: {json.dumps(notes, ensure_ascii=False)}
@@ -1245,7 +1196,7 @@ def _valid_tts_wav(path: Path) -> bool:
                 wav_file.getnchannels() == 1
                 and wav_file.getsampwidth() == 2
                 and wav_file.getframerate() == 24000
-                and 24000 <= wav_file.getnframes() <= 24000 * 8
+                and wav_file.getnframes() > 0
             )
     except (OSError, EOFError, wave.Error):
         return False
@@ -1981,6 +1932,264 @@ def fit_ai_scene_timing(audio_duration: float, clip_duration: float, *, allow_ti
         "video_hold_duration": round(video_hold_duration, 4),
         "audio_pad_duration": round(audio_pad_duration, 4),
     }
+def _write_timeline_subtitles(path: Path, events: list[dict[str, Any]], duration: float) -> None:
+    """Burn each complete narration segment at its measured timeline position."""
+    rows = []
+    for event in events:
+        start = max(0.0, float(event["start_seconds"]))
+        end = min(duration, float(event["end_seconds"]))
+        if end <= start:
+            continue
+        text = clean_ass_text(wrap_screen_text(str(event["screen_text"])))
+        rows.append(
+            f"Dialogue: 1,{ass_time(start)},{ass_time(end)},Main,,0,0,0,,"
+            f"{{\\an5\\pos(540,1180)\\fad(140,140)}}{text}"
+        )
+    content = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+ScaledBorderAndShadow: yes
+WrapStyle: 2
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Main,{SUBTITLE_FONT_NAME},64,&H00F8F4EC,&H000000FF,&H00101010,&HAA101010,-1,0,0,0,100,100,0,0,3,2,0,5,68,68,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+{chr(10).join(rows)}
+"""
+    path.write_text(content, encoding="utf-8")
+
+
+def render_adaptive_flow_reel(
+    concept: dict[str, Any], reel_dir: Path, narration_dir: Path,
+    target_fps: int, target_width: int, target_height: int,
+) -> dict[str, Any]:
+    """Render independently mapped narration and visual-scene timelines."""
+    global _TTS_ENGINE_USED
+    narration_segments, visual_scenes = validate_story_structure(concept)
+    clips_dir = reel_dir / "ai_clips"
+    voice_dir = reel_dir / "voice"
+    segments_dir = reel_dir / "segments"
+    for folder in (clips_dir, voice_dir, segments_dir):
+        folder.mkdir(parents=True, exist_ok=True)
+
+    scene_rows: list[dict[str, Any]] = []
+    cursor = 0.0
+    scene_start_by_id: dict[str, float] = {}
+    scene_end_by_id: dict[str, float] = {}
+    scene_paths: list[Path] = []
+    first_visual: Path | None = None
+    for index, scene in enumerate(visual_scenes, 1):
+        clip = reel_dir / "ai_clips" / f"scene_{index:02d}.mp4"
+        if not clip.is_file() or clip.stat().st_size <= 0:
+            raise RuntimeError(f"Adaptive Flow render is missing visual scene {index}: {clip.name}.")
+        clip_duration = probe_duration(clip)
+        if clip_duration <= 0:
+            raise RuntimeError(f"Adaptive Flow scene {clip.name} has no measurable duration.")
+        scene_id = scene["scene_id"]
+        scene_start_by_id[scene_id] = cursor
+        scene_end_by_id[scene_id] = cursor + clip_duration
+        scene_rows.append({
+            "scene_index": index,
+            "scene_id": scene_id,
+            "duration_seconds": clip_duration,
+            "narration_segment_ids": list(scene["narration_segment_ids"]),
+            "source_file": clip.name,
+        })
+        cursor += clip_duration
+        scene_paths.append(clip)
+        first_visual = first_visual or clip
+    visual_duration = cursor
+
+    segment_audio_paths: list[Path] = []
+    segment_durations: dict[str, float] = {}
+    for index, segment in enumerate(narration_segments, 1):
+        recording_stem = f"segment_{index:02d}"
+        candidates = [
+            path for path in narration_dir.iterdir()
+            if path.is_file() and path.stem in {recording_stem, f"beat_{index:02d}"}
+            and path.suffix.lower() in {".wav", ".m4a", ".mp3", ".aac", ".flac", ".ogg"}
+        ]
+        if len(candidates) != 1:
+            raise RuntimeError(
+                f"Adaptive Flow render expected one owner recording for narration segment "
+                f"{segment['segment_id']}; found {len(candidates)}."
+            )
+        destination = voice_dir / f"{recording_stem}.wav"
+        run_cmd([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(candidates[0]),
+            "-vn", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(destination),
+        ], timeout=180)
+        if not _valid_tts_wav(destination):
+            raise RuntimeError(f"Owner narration segment {segment['segment_id']} failed PCM validation.")
+        segment_audio_paths.append(destination)
+        segment_durations[segment["segment_id"]] = probe_duration(destination)
+    _TTS_ENGINE_USED = "Owner-recorded human narration"
+
+    events: list[dict[str, Any]] = []
+    scheduled_end = 0.0
+    total_voice_seconds = sum(segment_durations.values())
+    for segment in narration_segments:
+        scene_ids = list(segment["visual_scene_ids"])
+        if not scene_ids:
+            raise RuntimeError(f"Narration segment {segment['segment_id']} has no visual scene mapping.")
+        start = max(scene_start_by_id[scene_ids[0]], scheduled_end)
+        end = start + segment_durations[segment["segment_id"]]
+        visual_window_end = scene_end_by_id[scene_ids[-1]]
+        if end > visual_window_end + 0.04 and visual_window_end < visual_duration - 0.04:
+            raise RuntimeError(
+                f"Narration segment {segment['segment_id']} ends at {end:.2f}s, beyond its mapped scenes "
+                f"({scene_ids[0]}–{scene_ids[-1]}) ending at {visual_window_end:.2f}s. "
+                "Adjust scene duration selection or the segment-to-scene mapping."
+            )
+        events.append({
+            "segment_id": segment["segment_id"],
+            "screen_text": segment["screen_text"],
+            "start_seconds": start,
+            "end_seconds": end,
+        })
+        scheduled_end = end
+
+    ending_hold = float(concept.get("ending_hold_seconds", 0.0) or 0.0)
+    if not math.isfinite(ending_hold) or ending_hold < 0:
+        raise RuntimeError("ending_hold_seconds must be a finite non-negative value.")
+    final_duration = max(visual_duration, scheduled_end + ending_hold)
+    raw_list = segments_dir / "visual_concat.txt"
+    raw_list.write_text(
+        "\n".join("file '" + path.as_posix().replace("'", "'\\''") + "'" for path in scene_paths) + "\n",
+        encoding="utf-8",
+    )
+    raw_video = segments_dir / "visual_timeline.mp4"
+    run_cmd([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
+        "-i", str(raw_list), "-c", "copy", "-movflags", "+faststart", str(raw_video),
+    ], timeout=300)
+    subtitle_path = segments_dir / "narration_timeline.ass"
+    _write_timeline_subtitles(subtitle_path, events, final_duration)
+    subtitled_video = segments_dir / "subtitled_timeline.mp4"
+    tail_hold = max(0.0, final_duration - visual_duration)
+    pad_filter = f",tpad=stop_mode=clone:stop_duration={tail_hold:.3f}" if tail_hold > 0.001 else ""
+    run_cmd([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(raw_video),
+        "-vf", f"fps={target_fps}{pad_filter},subtitles='{_ffmpeg_filter_path(subtitle_path)}':fontsdir='{_ffmpeg_filter_path(FONT_DIR)}'",
+        "-an", "-t", f"{final_duration:.3f}", "-c:v", "libx264", "-preset", "veryfast",
+        "-crf", "21", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(subtitled_video),
+    ], timeout=600)
+
+    audio_inputs: list[str] = []
+    audio_filters: list[str] = []
+    voice_labels: list[str] = []
+    for index, (path, event) in enumerate(zip(segment_audio_paths, events)):
+        audio_inputs.extend(["-i", str(path)])
+        delay_ms = round(float(event["start_seconds"]) * 1000)
+        label = f"voice{index}"
+        audio_filters.append(
+            f"[{index}:a]adelay={delay_ms}:all=1,apad=pad_dur=0.02[{label}]"
+        )
+        voice_labels.append(f"[{label}]")
+    voice_graph = ";".join(audio_filters) + ";" + "".join(voice_labels) + (
+        f"amix=inputs={len(voice_labels)}:duration=longest:dropout_transition=0:normalize=0,"
+        f"atrim=duration={final_duration:.3f},loudnorm=I=-16:TP=-1.5:LRA=11[voice]"
+    )
+    narration_mix = segments_dir / "narration_timeline.wav"
+    run_cmd([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *audio_inputs,
+        "-filter_complex", voice_graph, "-map", "[voice]", "-c:a", "pcm_s16le", str(narration_mix),
+    ], timeout=300)
+    if not narration_mix.is_file() or probe_duration(narration_mix) <= 0:
+        raise RuntimeError("Could not render the adaptive narration timeline.")
+    sound_bed = reel_dir / "original_sound_bed.wav"
+    create_original_sound_bed(sound_bed, final_duration, concept.get("pillar", "micro_story"))
+    video_path = reel_dir / "reel.mp4"
+    run_cmd([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-i", str(subtitled_video), "-i", str(sound_bed), "-i", str(narration_mix),
+        "-filter_complex",
+        "[1:a]volume=0.22[bed];[2:a][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+        "loudnorm=I=-16:TP=-1.5:LRA=11,alimiter=limit=0.84[a]",
+        "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+        "-t", f"{final_duration:.3f}", "-movflags", "+faststart", str(video_path),
+    ], timeout=600)
+    if not video_path.is_file() or video_path.stat().st_size < 10_000:
+        raise RuntimeError("Adaptive Flow render failed technical file validation.")
+    media_info = probe_media(video_path, expected_fps=target_fps)
+    if video_path.stat().st_size > 45 * 1024 * 1024:
+        raise RuntimeError("Technical QA rejected video over 45 MB (Telegram delivery safety limit).")
+    cover_bg = reel_dir / "cover_bg.jpg"
+    cover_art = reel_dir / "cover_background.png"
+    if first_visual is None:
+        raise RuntimeError("No visual scene is available for cover generation.")
+    cover_seek = min(0.8, max(0.0, probe_duration(first_visual) * 0.25))
+    run_cmd([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{cover_seek:.3f}",
+        "-i", str(first_visual), "-frames:v", "1",
+        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+        "-q:v", "2", str(cover_bg),
+    ], timeout=90)
+    if not cover_bg.is_file():
+        create_cover_background(cover_art, concept.get("title", "BINA SHOR KE"))
+        with Image.open(cover_art) as image:
+            image.convert("RGB").save(cover_bg, quality=93)
+    cover_ass = reel_dir / "cover.ass"
+    write_ass(cover_ass, concept["cover_text"], 1.0, is_cover=True)
+    cover_path = reel_dir / "cover.png"
+    run_cmd([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(cover_bg),
+        "-vf", f"subtitles='{_ffmpeg_filter_path(cover_ass)}':fontsdir='{_ffmpeg_filter_path(FONT_DIR)}'",
+        "-frames:v", "1", str(cover_path),
+    ], timeout=90)
+
+    narration_qa = audio_transcript_qa(
+        segment_audio_paths, [str(segment["voiceover"]) for segment in narration_segments], reel_dir
+    )
+    frame_review = visual_qa(
+        video_path, reel_dir, final_duration,
+        segment_durations=[row["duration_seconds"] for row in scene_rows],
+    )
+    frame_review["full_video_motion_diagnostics"] = motion_diagnostics(video_path)
+    enforce_visual_qa(frame_review)
+    if frame_review["full_video_motion_diagnostics"].get("status") != "passed":
+        raise RuntimeError("Adaptive Flow render motion diagnostics did not pass.")
+    technical = {
+        "duration_seconds": round(final_duration, 2),
+        "resolution": f"{target_width}x{target_height}",
+        "aspect_ratio": "9:16",
+        "frame_rate_target": f"{target_fps} fps (post-production output)",
+        "video_generation_provider": "Google Flow Browser MCP",
+        "ffprobe_media_info": media_info,
+        "file_size_mb": round(video_path.stat().st_size / 1024 / 1024, 2),
+        "visual_scene_count": len(visual_scenes),
+        "narration_segment_count": len(narration_segments),
+        "voice_segments": len(narration_segments),
+        "scene_timeline": scene_rows,
+        "narration_timeline": events,
+        "tts_engine_used": "Owner-recorded human narration",
+        "photoreal_ai_video_scenes": len(scene_paths),
+        "custom_story_specific_overlays": sum(1 for scene in visual_scenes if scene.get("overlay_text")),
+        "technical_checks_passed": True,
+        "original_sound_bed_mixed": True,
+        "rendered_frame_visual_qa": frame_review,
+        "local_hindi_asr_transcript_qa": narration_qa,
+        "manual_review_required": [
+            "Listen to every narration segment and verify word-for-word pronunciation and delivery.",
+            "Review subtitle timing across cuts where one narration segment spans multiple visual scenes.",
+            "Watch the complete Reel on a phone and approve publishing separately.",
+        ],
+    }
+    return {
+        "video_path": video_path,
+        "cover_path": cover_path,
+        "credits": [],
+        "asset_ids": [],
+        "technical": technical,
+        "voice_seconds": round(total_voice_seconds, 2),
+        "audio_timing_adjustments": [],
+    }
+
+
 def render_reel(concept: dict[str, Any], reel_dir: Path, asset_ids: set[str], history_asset_ids: set[str]) -> dict[str, Any]:
     """Render a Reel from original custom graphics; optionally use 2 Pexels shots in cinematic pillar."""
     clips_dir = reel_dir / "clips"
@@ -2020,15 +2229,30 @@ def render_reel(concept: dict[str, Any], reel_dir: Path, asset_ids: set[str], hi
     target_fps = 24 if require_ai_video else 30
     target_width, target_height = output_dimensions()
     if require_ai_video:
-        # Fail before any TTS quota is consumed if GPU generation did not produce a full scene set.
-        missing_ai = [f"scene_{i+1:02d}.mp4" for i in range(len(concept["beats"]))
-                      if not (reel_dir / "ai_clips" / f"scene_{i+1:02d}.mp4").is_file()]
-        if missing_ai:
-            raise RuntimeError("AI-video mode is missing required clips before TTS starts: " + ", ".join(missing_ai))
-        for i in range(len(concept["beats"])):
-            clip = reel_dir / "ai_clips" / f"scene_{i+1:02d}.mp4"
-            if clip.stat().st_size < 100_000 or probe_duration(clip) < 2.5:
-                raise RuntimeError(f"AI scene {clip.name} is missing, too small or too short; refusing to spend TTS quota on an invalid batch.")
+        narration_segments, visual_scenes = validate_story_structure(concept)
+        for index, _scene in enumerate(visual_scenes, 1):
+            clip = reel_dir / "ai_clips" / f"scene_{index:02d}.mp4"
+            if not clip.is_file() or clip.stat().st_size <= 0:
+                raise RuntimeError(
+                    f"AI-video mode is missing visual scene {index}/{len(visual_scenes)} "
+                    "before narration processing."
+                )
+            duration = probe_duration(clip)
+            if duration <= 0:
+                raise RuntimeError(f"AI scene {clip.name} has no measurable duration.")
+            if flow_scene_max_seconds > 0 and duration > flow_scene_max_seconds + 0.05:
+                raise RuntimeError(
+                    f"AI scene {clip.name} is {duration:.2f}s; live approved maximum is "
+                    f"{flow_scene_max_seconds:.2f}s."
+                )
+        return render_adaptive_flow_reel(
+            concept, reel_dir, narration_dir, target_fps, target_width, target_height
+        )
+    if not isinstance(concept.get("beats"), list) or not concept["beats"]:
+        raise RuntimeError(
+            "Adaptive narration/visual-scene plans must use the approved Google Flow render route; "
+            "the legacy non-Flow renderer accepts only legacy one-to-one beats."
+        )
 
     for i, beat in enumerate(concept["beats"]):
         log(f"[{concept['title']}] Voice + original visual {i+1}/{len(concept['beats'])}: {beat['visual_query']}")
@@ -2071,8 +2295,8 @@ def render_reel(concept: dict[str, Any], reel_dir: Path, asset_ids: set[str], hi
             ], timeout=120)
             if not _valid_tts_wav(render_audio_path):
                 raise RuntimeError(f"Processed narration beat {i+1} failed WAV validation.")
-        if not 1.0 <= audio_duration <= 8.0:
-            raise RuntimeError(f"TTS beat {i+1} length {audio_duration:.2f}s is outside expected range; quality gate stopped rendering.")
+        if audio_duration <= 0:
+            raise RuntimeError(f"Voice beat {i+1} has no measurable audio duration; quality gate stopped rendering.")
         total_voice_seconds += audio_duration
         rendered_audio_duration = audio_duration
         target_duration = audio_duration + 0.08
@@ -2222,8 +2446,8 @@ def render_reel(concept: dict[str, Any], reel_dir: Path, asset_ids: set[str], hi
     mixed_path.replace(video_path)
     final_duration = probe_duration(video_path)
     media_info = probe_media(video_path, expected_fps=target_fps)
-    if not 16.0 <= final_duration <= 38.0:
-        raise RuntimeError(f"Technical QA rejected duration {final_duration:.1f}s; expected 16–38 seconds.")
+    if final_duration <= 0:
+        raise RuntimeError("Technical QA rejected a Reel with no measurable duration.")
     if video_path.stat().st_size > 45 * 1024 * 1024:
         raise RuntimeError("Technical QA rejected video over 45 MB (Telegram delivery safety limit).")
 
@@ -3002,21 +3226,31 @@ def write_pack(concept: dict[str, Any], build: dict[str, Any], reel_dir: Path, s
         "original_sound_design": "Locally synthesized subtle tonal ambience; no downloaded music or sound-effect library.",
         "fiction_disclosure": concept.get("pillar") in {"micro_story", "cinematic_moment"},
         "visual_credits": build["credits"],
-        "creative_contribution_notes": "Original Hindi script, scene-specific model prompts, separately generated story beats, curated shot sequencing, clear branded subtitles, sound pacing and human review. AI generation alone is not proof of platform originality; the editorial narrative and final result must add meaningful creative value.",
+        "narration_segment_count": len(resolve_story_structure(concept)[0]),
+        "visual_scene_count": len(resolve_story_structure(concept)[1]),
+        "creative_contribution_notes": "Original Hindi script, independent narration and visual-scene planning, scene-specific model prompts, curated shot sequencing, clear branded subtitles, sound pacing and human review. AI generation alone is not proof of platform originality; the editorial narrative and final result must add meaningful creative value.",
         "platform_eligibility_note": "Production safeguards can reduce low-value/reuse risk but cannot guarantee Meta recommendations or monetization eligibility.",
         "status": "PENDING_OWNER_FINAL_REVIEW_NOT_PUBLISHED",
     }
-    storyboard_lines = []
-    for beat_i, beat in enumerate(concept["beats"], start=1):
+    narration_segments, visual_scenes = resolve_story_structure(concept)
+    storyboard_lines = ["NARRATION SEGMENTS"]
+    for segment_i, segment in enumerate(narration_segments, start=1):
         storyboard_lines.append(
-            f"BEAT {beat_i}\n"
-            f"Voice-over: {beat['voiceover']}\n"
-            f"Voice direction: {beat.get('voice_direction', 'Natural, calm, restrained Hindi narration.')}\n"
-            f"On-screen text: {beat['screen_text']}\n"
-            f"Visual query: {beat['visual_query']}\n"
-            f"Visual purpose: {beat['visual_direction']}\n"
-            f"AI video prompt: {beat.get('video_prompt', '')}\n"
-            f"Original overlay: [{beat.get('overlay_type', 'keyword')}] {beat.get('overlay_text', '')}\n"
+            f"\nSEGMENT {segment_i} — {segment['segment_id']}\n"
+            f"Spoken line / subtitle: {segment['voiceover']}\n"
+            f"Voice direction: {segment.get('voice_direction', 'Natural, calm, restrained Hindi narration.')}\n"
+            f"Visual scene IDs: {', '.join(segment['visual_scene_ids'])}\n"
+        )
+    storyboard_lines.append("\nVISUAL SCENES")
+    for scene_i, scene in enumerate(visual_scenes, start=1):
+        storyboard_lines.append(
+            f"\nSCENE {scene_i} — {scene['scene_id']}\n"
+            f"Narration segment IDs: {', '.join(scene['narration_segment_ids']) or 'none'}\n"
+            f"Visual query: {scene['visual_query']}\n"
+            f"Visual purpose: {scene['visual_direction']}\n"
+            f"AI video prompt: {scene.get('video_prompt', '')}\n"
+            f"Shots: {json.dumps(scene.get('shots', []), ensure_ascii=False)}\n"
+            f"Original overlay: [{scene.get('overlay_type', 'keyword')}] {scene.get('overlay_text', '')}\n"
         )
     (reel_dir / "publish.txt").write_text(
         f"BINA SHOR KE — PRIVATE OWNER REVIEW KIT\nSTATUS: PENDING OWNER REVIEW — NOT APPROVED TO PUBLISH\n{'='*45}\n\n"
