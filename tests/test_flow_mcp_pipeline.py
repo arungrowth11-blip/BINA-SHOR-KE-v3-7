@@ -163,6 +163,8 @@ class FlowMcpPipelineTests(unittest.TestCase):
         self.assertTrue(scenes)
         self.assertEqual(concept["editorial_review"]["status"], "draft_needs_owner_review")
         self.assertNotIn("owner_approval", concept)
+        with self.assertRaisesRegex(RuntimeError, "complete independent editorial scorecard"):
+            choose_reel(state, reel["reel_id"])
         scene_ids = {scene["scene_id"] for scene in scenes}
         segment_ids = {segment["segment_id"] for segment in segments}
         for segment in segments:
