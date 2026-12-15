@@ -348,7 +348,7 @@ def export_prompts(story_manifest_path: Path, reel_id: str | None, output_root: 
         "2. Check visible sign-in and live tools. If sign-in is required, stop while the owner signs in; never handle passwords, OTPs or cookies.\n"
         "3. Use the same project and visual bible. Choose available live settings for each visual scene; use any duration hints only as guidance.\n"
         "4. Verify the exact script and voice audition are owner-approved in the source manifest with matching SHA-256 values. If not, stop before Flow preparation.\n"
-        "5. Record every exact narration segment before generation. Check word choice, pronunciation, delivery and duration; stop on any defect.\n"
+        "5. Record every exact narration segment before generation. No synthetic TTS fallback is permitted. Check word choice, pronunciation, delivery and duration; stop on any defect.\n"
         f"6. Prepare all {len(scene_rows)} scene jobs from their exact prompt files. Scene count and duration follow this story; do not add or remove scenes silently.\n"
         f"7. Inspect live model, aspect ratio, duration, resolution, output count, each cost and total batch cost. Do not submit until the owner approves this exact {len(scene_rows)}-scene batch.\n"
         f"8. After that approval only, submit {len(scene_rows)} prepared jobs once each. Record job IDs; inspect uncertain jobs before any retry.\n"
