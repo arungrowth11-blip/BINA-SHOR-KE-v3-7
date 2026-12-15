@@ -165,7 +165,7 @@ class FlowMcpPipelineTests(unittest.TestCase):
         self.assertEqual(concept["editorial_review"]["status"], "draft_needs_owner_review")
         self.assertIs(concept["editorial_review"]["approved"], False)
         self.assertLess(concept["editorial_review"]["average_score"], 4.5)
-        self.assertLess(concept["editorial_review"]["minimum_dimension_score"], 4.0)
+        self.assertGreaterEqual(concept["editorial_review"]["minimum_dimension_score"], 4.0)
         self.assertIs(concept["owner_approval"]["script_approved"], False)
         self.assertIs(concept["owner_approval"]["voice_audition_approved"], False)
         expected_lines = [
@@ -192,7 +192,7 @@ class FlowMcpPipelineTests(unittest.TestCase):
         self.assertIn("exact Scene 4 photo", scenes[4]["video_prompt"])
         self.assertIn("familiar worn brass spoon", scenes[3]["visual_query"])
         self.assertIn("same lightly worn, intact brass spoon", concept["originality_safeguards"]["distinctive_human_detail"])
-        with self.assertRaisesRegex(RuntimeError, "complete independent editorial scorecard"):
+        with self.assertRaisesRegex(RuntimeError, "editorial gate did not pass"):
             choose_reel(state, reel["reel_id"])
         scene_ids = {scene["scene_id"] for scene in scenes}
         segment_ids = {segment["segment_id"] for segment in segments}
