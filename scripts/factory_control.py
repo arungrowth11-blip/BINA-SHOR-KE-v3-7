@@ -12,9 +12,11 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -162,9 +164,111 @@ def _version(command: str, args: list[str] | None = None) -> dict[str, Any]:
         return {"available": False, "error": type(exc).__name__}
 
 
+def _config_sources(root: Path) -> list[tuple[str, Path]]:
+    candidates: list[tuple[str, Path]] = []
+    codex_home = os.environ.get("CODEX_HOME", "").strip()
+    if codex_home:
+        candidates.append(("codex_home", Path(codex_home).expanduser() / "config.toml"))
+    user_home = os.environ.get("HOME", "").strip() or str(Path.home())
+    candidates.append(("user", Path(user_home).expanduser() / ".codex" / "config.toml"))
+    candidates.append(("repository", root / ".codex" / "config.toml"))
+
+    unique: list[tuple[str, Path]] = []
+    seen: set[str] = set()
+    for label, path in candidates:
+        try:
+            identity = os.path.normcase(str(path.resolve()))
+        except OSError:
+            identity = os.path.normcase(str(path.absolute()))
+        if identity not in seen:
+            unique.append((label, path))
+            seen.add(identity)
+    return unique
+
+
+def _command_tokens(value: str) -> list[str]:
+    try:
+        return [token.strip("\"'") for token in shlex.split(value, posix=False)]
+    except ValueError:
+        return [token.strip("\"'") for token in re.findall(r'"[^"\r\n]*"|[^\s]+', value)]
+
+
+def _basename(command: str) -> str:
+    return command.strip().replace("/", "\\").rsplit("\\", 1)[-1].casefold()
+
+
+def _is_flow_package(token: str) -> bool:
+    package = token.strip().strip("\"'").casefold()
+    return package == "google-flow-browser-mcp" or package.startswith("google-flow-browser-mcp@")
+
+
+def _supported_flow_launcher(server: dict[str, Any]) -> bool:
+    command = server.get("command")
+    args = server.get("args", [])
+    if not isinstance(command, str) or not isinstance(args, list) or not all(isinstance(item, str) for item in args):
+        return False
+
+    command_name = _basename(command)
+    normalized_args: list[str] = []
+    for item in args:
+        normalized_args.extend(_command_tokens(item) if any(char.isspace() for char in item) else [item.strip("\"'")])
+
+    if command_name in {"npx", "npx.cmd"}:
+        return any(_is_flow_package(token) for token in normalized_args)
+    if command_name in {"cmd.exe", "cmd"}:
+        try:
+            c_index = next(index for index, token in enumerate(normalized_args) if token.casefold() == "/c")
+        except StopIteration:
+            return False
+        launch = normalized_args[c_index + 1:]
+        if not launch or _basename(launch[0]) not in {"npx", "npx.cmd"}:
+            return False
+        return any(_is_flow_package(token) for token in launch[1:])
+    return False
+
+
+def flow_mcp_config_report(root: Path | None = None) -> dict[str, Any]:
+    """Inspect expected TOML sources without returning any configuration values."""
+    source_reports: list[dict[str, Any]] = []
+    for label, path in _config_sources(root or ROOT):
+        row: dict[str, Any] = {
+            "source": label,
+            "file_present": path.is_file(),
+            "toml_valid": None,
+            "flow_mcp_entry_present": False,
+            "supported_launcher": False,
+            "status": "missing",
+        }
+        if row["file_present"]:
+            try:
+                with path.open("rb") as stream:
+                    config = tomllib.load(stream)
+            except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
+                row.update({"toml_valid": False, "status": "invalid_toml"})
+            else:
+                row["toml_valid"] = True
+                servers = config.get("mcp_servers")
+                server = servers.get("flow_mcp") if isinstance(servers, dict) else None
+                if not isinstance(server, dict):
+                    row["status"] = "flow_mcp_entry_missing"
+                else:
+                    row["flow_mcp_entry_present"] = True
+                    row["supported_launcher"] = _supported_flow_launcher(server)
+                    row["status"] = "configured" if row["supported_launcher"] else "unsupported_launcher"
+        source_reports.append(row)
+
+    return {
+        "config_file_present": any(row["file_present"] for row in source_reports),
+        "flow_mcp_entry_present": any(row["flow_mcp_entry_present"] for row in source_reports),
+        "flow_mcp_configured": any(row["status"] == "configured" for row in source_reports),
+        "sources": source_reports,
+        "live_server_health": "not_checked",
+        "authenticated_session": "not_checked",
+    }
+
+
 def doctor_report() -> dict[str, Any]:
-    config_path = ROOT / ".codex" / "config.toml"
-    config = config_path.read_text(encoding="utf-8") if config_path.is_file() else ""
+    flow_config = flow_mcp_config_report(ROOT)
     try:
         from zoneinfo import ZoneInfo
         ZoneInfo("Asia/Kolkata")
@@ -192,7 +296,9 @@ def doctor_report() -> dict[str, Any]:
     checks = {
         "python_3_11_plus": sys.version_info >= (3, 11),
         "timezone_data": timezone_available,
-        "flow_mcp_configured": "[mcp_servers.flow_mcp]" in config and "@flow-mcp/cli" in config,
+        "flow_mcp_config_present": flow_config["config_file_present"],
+        "flow_mcp_server_entry_present": flow_config["flow_mcp_entry_present"],
+        "flow_mcp_configured": flow_config["flow_mcp_configured"],
         "ffmpeg": _version("ffmpeg", ["-version"]),
         "ffprobe": _version("ffprobe", ["-version"]),
         "node": {"available": node_ready, "version": node_version or None, "minimum": "22.13.0"},
@@ -217,7 +323,7 @@ def doctor_report() -> dict[str, Any]:
         "status": "READY" if not blockers else "NEEDS_SETUP",
         "checks": checks,
         "integrations": {
-            "google_flow": "local MCP config check only; live account/session is read through flow_status in the connected client",
+            "google_flow": flow_config,
             "descript": "no local connector; use the generated human-recording handoff; no AI edits or voice operations are invoked",
             "metricool": "no local connector/API credential verified; use validated read-only CSV import; no scheduling/publishing",
         },

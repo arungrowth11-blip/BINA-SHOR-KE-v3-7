@@ -17,7 +17,7 @@ Repository root से PowerShell में:
 ```
 
 - `setup` केवल स्थानीय Python requirements, Node/npm, FFmpeg/FFprobe, browser और fonts तैयार करता है। यह Inaya TTS या ASR model install/download नहीं करता।
-- `doctor` dependency और local MCP-config readiness दिखाता है; यह Google sign-in या live Flow page को probe नहीं करता। ChatGPT/Codex में connected `flow_status` से वह live check अलग करें। Doctor secrets को print नहीं करता।
+- `doctor` dependency और MCP config अलग-अलग जाँचता है। वह `CODEX_HOME/config.toml` (यदि `CODEX_HOME` सेट है), `$HOME/.codex/config.toml` और trusted repository `.codex/config.toml` को Python `tomllib` से पढ़कर `[mcp_servers.flow_mcp]` तथा `google-flow-browser-mcp` का supported `cmd.exe` या `npx` launcher पहचानता है। Output केवल source labels और safe status देता है; environment values, credentials और config values नहीं छापता। TOML entry से live server health या Google sign-in प्रमाणित नहीं होता; वह connected client के `flow_status` से अलग जाँचें।
 - `validate` source manifest, adaptive mappings, scorecard, approvals और brand lock पढ़ता है। Fail होने पर `start` यहीं रुकता है।
 - `start`/`prepare` का एकमात्र बाहरी प्रभाव local `output/` में prompts और handoffs बनाना है। यह generation job submit नहीं करता।
 - `status` local receipt ledger और downloaded files पढ़ता है। Remote queue को स्थानीय CLI कभी खाली नहीं मानता; उसे MCP `flow_status` से जाँचें।
