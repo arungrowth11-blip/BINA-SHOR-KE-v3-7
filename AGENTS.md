@@ -3,6 +3,9 @@
 ## Source of truth
 - Brand/editorial rules: `docs/CREATOR_OPERATING_SYSTEM_V4.md`, `docs/PREMIUM_FACTORY_STANDARD_HINDI.md` and `data/creator_brand.json`.
 - Active Google Flow story: `data/flow_story_manifest.json`.
+- Local Flow-Reel operator and readiness checks: `scripts/BSK-Flow.ps1`, `scripts/factory_control.py`, and `docs/CREATOR_FACTORY_V4_HINDI.md`.
+- Flow visible-cost approval and non-retryable receipts: per-run `flow_cost_approval.json` and `flow_job_ledger.json`, managed by `scripts/flow_batch_tracking.py`.
+- Actual analytics: `data/performance_log.csv`; normalized owner-exported Metricool CSV import: `scripts/metricool_analytics.py`.
 - Legacy Wan2.2/Kaggle job state: `data/pending_gpu_job.json`; do not use it for normal Flow prompt export.
 - Performance metrics: `data/performance_log.csv`.
 
@@ -27,6 +30,7 @@
 - Visual-AI/ASR outages are pending human review, never passes. Require owner to watch every scene and listen to the complete narration.
 - Keep generated media under ignored `output/`; never commit credentials, browser profiles, cookies, TTS weights or local MCP state.
 - Before rendering, finalization must re-check source script/voice audition approval hashes and validate one owner recording for every narration segment in the run manifest. It writes a hash-bound narration_approval.json gate; the owner must listen to every exact recording and explicitly approve those files before re-running finalization.
+- Before Flow submission, verify the per-run `flow_cost_approval.json` is owner-approved and its fingerprint still matches the exact prompt hashes, visible model/settings, itemized costs and total. Persist every returned Flow job ID in `flow_job_ledger.json`; uncertain submissions must be reconciled through `flow_status` before any new owner decision. No automated retry or duplicate job is allowed.
 - REQUIRE_AI_VIDEO=1 must reject rendering without the verified narration gate and must never fall back to TTS.
 - Private review kit only. Facebook/Instagram publishing remains manual and owner-approved; never publish from a GitHub workflow. No auto-publishing. No paid API fallback.
 
@@ -51,4 +55,9 @@ Automate preparation, prompt continuity, integrity checks, editing and review. P
 - Do not silently substitute another voice or a hosted paid API. Keep lines conversational and require a full human listening check.
 - Every exact human narration recording also needs an owner listen-through approval bound to its SHA-256 hash before any final render. A valid codec/decode check does not establish that an audio file is human-recorded or error-free.
 - Model weights require CC-BY-4.0 attribution; see `docs/THIRD_PARTY_NOTICES.md`.
+
+## Operator commands and integrations
+- Use `scripts/BSK-Flow.ps1 doctor`, `validate`, `start`, `status`, `validate -RunDir`, and `finalize` as the local operator entry point. `start` does zero-credit local preparation only; it never submits Flow jobs.
+- Setup does not install or download a TTS model. Owner-recorded human audio is the Flow Reel narration route.
+- Descript/Metricool must be described as disconnected unless the local tool inventory actually provides them. Descript handoff is file-based. Metricool analytics enter only from normalized owner-exported rows; Metricool scheduling and publishing stay disabled.
 

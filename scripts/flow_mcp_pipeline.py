@@ -7,6 +7,7 @@ Google Flow generation is performed by the local Flow MCP server after owner app
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -20,8 +21,12 @@ from zoneinfo import ZoneInfo
 
 try:
     from .story_structure import canonical_script_text, resolve_story_structure, validate_story_structure
+    from .flow_batch_tracking import initialize_tracking, verify_complete_jobs
+    from .descript_transcript_review import initialize_template as initialize_descript_transcript_template
 except ImportError:  # pragma: no cover - direct CLI execution
     from story_structure import canonical_script_text, resolve_story_structure, validate_story_structure
+    from flow_batch_tracking import initialize_tracking, verify_complete_jobs
+    from descript_transcript_review import initialize_template as initialize_descript_transcript_template
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -317,17 +322,71 @@ def export_prompts(story_manifest_path: Path, reel_id: str | None, output_root: 
     (run_dir / "flow_manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    initialize_tracking(run_dir, manifest)
     (run_dir / "FLOW_MCP_README.txt").write_text(
         "Before any Flow job, owner must approve the exact script and matching human voice audition. "
         "Record one file per narration segment using the filenames in narration_segments/README.txt. "
         "Prepare one video for every visual scene using its prompt file. Inspect live Flow controls, "
-        "duration, model, resolution and exact displayed cost for each scene. Obtain explicit approval "
+        "duration, model, resolution and exact displayed cost for each scene. Fill flow_cost_approval.json, "
+        "print its fingerprint, record the owner's approval, and run flow_batch_tracking.py validate before submitting. "
+        "Obtain explicit approval "
         "for the complete itemized batch before submitting. No universal Reel duration or scene count is imposed. "
         "Download completed videos as flow_clips/scene_XX.mp4. Do not commit this output folder. "
         "Finalization validates and hashes each narration segment, then requires a separate owner listen-through approval. "
         "No synthetic TTS fallback is used for this route.\n",
         encoding="utf-8",
     )
+    descript_handoff = {
+        "status": "manual_handoff_only",
+        "reel_id": resolved_id,
+        "run_id": run_dir.name,
+        "script_sha256": manifest["script_sha256"],
+        "operation": "human-recording handoff; no Descript API/MCP calls or AI voice/edit actions",
+        "segments": [
+            {
+                "segment_id": segment["segment_id"],
+                "recording_file": segment["recording_file"],
+                "exact_script": segment["voiceover"],
+                "expected_subtitle": segment["screen_text"],
+                "visual_scene_ids": segment["visual_scene_ids"],
+            }
+            for segment in manifest["narration_segments"]
+        ],
+    }
+    (run_dir / "descript_handoff.json").write_text(
+        json.dumps(descript_handoff, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    initialize_descript_transcript_template(run_dir, manifest)
+    descript_lines = [
+        "BINA SHOR KE — OPTIONAL DESCRIPT HUMAN-AUDIO HANDOFF",
+        "This file is an export/import guide only. No Descript connector is called by this pipeline.",
+        "Use only to transfer owner-recorded human narration or review a transcript. Do not invoke synthetic voice, Underlord edits, or publishing without a separate owner decision; imports/AI edits may consume plan minutes or credits.",
+        "Keep every recording separate and preserve the exact approved wording. Do not treat Descript transcription as proof of correct pronunciation; compare it with the exact script and listen to the full audio.",
+        f"Script SHA-256: {manifest['script_sha256']}",
+        "",
+    ]
+    descript_lines.extend(
+        f"{index}. [{segment['segment_id']}] {segment['voiceover']}\n   Recording: narration_recordings/{segment['recording_file']}\n   Subtitle must match exactly: {segment['screen_text']}"
+        for index, segment in enumerate(manifest["narration_segments"], 1)
+    )
+    (run_dir / "descript_handoff.md").write_text("\n".join(descript_lines) + "\n", encoding="utf-8")
+    calendar_path = run_dir / "metricool_draft_handoff.csv"
+    with calendar_path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(
+            stream,
+            fieldnames=("title", "caption", "hashtags", "planned_publish_at_ist", "status", "auto_schedule", "auto_publish"),
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        writer.writerow({
+            "title": concept.get("title", ""),
+            "caption": concept.get("caption", ""),
+            "hashtags": " ".join(concept.get("hashtags", [])) if isinstance(concept.get("hashtags"), list) else str(concept.get("hashtags", "")),
+            "planned_publish_at_ist": reel.get("planned_publish_at") or concept.get("planned_publish_at") or "",
+            "status": "local_draft_not_scheduled",
+            "auto_schedule": "false",
+            "auto_publish": "false",
+        })
     narration_lines = [
         "BINA SHOR KE — APPROVED HUMAN NARRATION REQUIRED",
         f"Record one complete, dry human narration file per segment ({len(narration_segments)} files total).",
@@ -351,10 +410,11 @@ def export_prompts(story_manifest_path: Path, reel_id: str | None, output_root: 
         "5. Record every exact narration segment before generation. No synthetic TTS fallback is permitted. Check word choice, pronunciation, delivery and duration; stop on any defect.\n"
         f"6. Prepare all {len(scene_rows)} scene jobs from their exact prompt files. Scene count and duration follow this story; do not add or remove scenes silently.\n"
         f"7. Inspect live model, aspect ratio, duration, resolution, output count, each cost and total batch cost. Do not submit until the owner approves this exact {len(scene_rows)}-scene batch.\n"
-        f"8. After that approval only, submit {len(scene_rows)} prepared jobs once each. Record job IDs; inspect uncertain jobs before any retry.\n"
-        f"9. Download every completed scene into flow_clips/scene_01.mp4 through scene_{len(scene_rows):02d}.mp4 and validate each file.\n"
-        f"10. Run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" validate-clips --run-dir \"{run_dir.resolve()}\".\n"
-        f"11. Run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" finalize --run-dir \"{run_dir.resolve()}\" --narration-dir \"{narration_dir.resolve()}\". It validates the {len(narration_segments)} exact files, creates a pending hash-bound `narration_approval.json` listen-through approval and stops. Owner listens to each recording and compares every word to the approved script before completing that file and rerunning finalize. Inspect the generated quality, narration, upscale and frame reports. Human visual review, complete phone playback and manual publishing approval remain required. Never publish to Facebook or Instagram.\n\n"
+        f"8. Fill flow_cost_approval.json with exact visible UI settings/costs and the owner's explicit approval. Print/enter the batch fingerprint and run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_batch_tracking.py'}\" validate --run-dir \"{run_dir.resolve()}\". If any price or setting changes, stop and re-approve.\n"
+        f"9. After that approval only, submit {len(scene_rows)} prepared jobs once each. Record each returned ID with flow_batch_tracking.py record-job. If submission is uncertain, mark it uncertain and inspect flow_status before any further action. Never retry or replace a recorded ID.\n"
+        f"10. Download every completed scene into flow_clips/scene_01.mp4 through scene_{len(scene_rows):02d}.mp4 and validate each file.\n"
+        f"11. Run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" validate-clips --run-dir \"{run_dir.resolve()}\".\n"
+        f"12. Run \"{sys.executable}\" \"{ROOT / 'scripts' / 'flow_mcp_pipeline.py'}\" finalize --run-dir \"{run_dir.resolve()}\" --narration-dir \"{narration_dir.resolve()}\". It validates the {len(narration_segments)} exact files, creates a pending hash-bound `narration_approval.json` listen-through approval and stops. Owner listens to each recording and compares every word to the approved script before completing that file and rerunning finalize. Inspect the generated quality, narration, upscale and frame reports. Human visual review, complete phone playback and manual publishing approval remain required. Never publish to Facebook or Instagram.\n\n"
         "If UI, model, account, credits or tool schema differs from expectation, stop safely and report the mismatch. Do not guess UI indexes or invent success.\n",
         encoding="utf-8",
     )
@@ -852,6 +912,10 @@ def finalize(
     run_dir: Path, send_telegram: bool = False, font_dir: str | None = None,
     narration_dir: Path | None = None,
 ) -> Path:
+    try:
+        verify_complete_jobs(run_dir)
+    except (ValueError, OSError) as exc:
+        raise RuntimeError(f"Flow batch/job receipt gate blocked finalization: {exc}") from exc
     manifest = read_json(run_dir / "flow_manifest.json")
     brand = read_json(DATA / "creator_brand.json")
     human_narration_required = (

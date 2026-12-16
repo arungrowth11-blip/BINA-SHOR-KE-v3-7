@@ -5,30 +5,32 @@ Google Flow Browser MCP दृश्य-जनरेशन का primary route 
 
 Wan2.2/Kaggle केवल manual legacy recovery है। Scheduled GPU polling disabled है।
 
-## Windows पर एक-command start
+## Windows पर operator entry point
 Repository root में PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 start
+powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 doctor
+powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 validate -ReelId <reel_id>
+powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 start -ReelId <reel_id>
 ```
 
-यह Python/Node/FFmpeg/FFprobe और MCP config जाँचता है, जरूरत पर setup चलाता है, scripts compile करता है और `data/flow_story_manifest.json` से हर scene के लिए prompt, visual bible, narration-recording guide और local agent task sheet बनाता है। हर attempt के लिए नया timestamped run folder बनता है; पुराने clips reuse नहीं होते। Flow route में synthetic TTS smoke test या fallback नहीं है।
+`doctor` local Python/Node/FFmpeg/FFprobe और MCP config जाँचता है। `start` तभी fresh prompt/handoff folder बनाता है जब active manifest structure, editorial score और owner approvals pass हों। यह install, compile test, TTS smoke test, Flow submission या credit spend नहीं करता। हर attempt के लिए नया timestamped run folder बनता है; पुराने clips reuse नहीं होते।
 
-First-time setup Python 3.11+, Node.js 22.13+, Chrome/Edge, FFmpeg/FFprobe और CPU Hindi ASR dependency install कर सकता है। यह Google sign-in नहीं करता और Flow credits नहीं खर्च करता।
+यदि `doctor` setup blocker दिखाए तो `powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 setup` अलग से चलाएँ। Setup Python requirements, Node.js, Chrome/Edge, FFmpeg/FFprobe और fonts उपलब्ध कराता है; यह ASR/TTS weights install या Google sign-in नहीं करता।
 
 ## Local agent sequence
-Repository को trusted project की तरह ChatGPT desktop/Codex में खोलें और `.codex/config.toml` में configured google_flow MCP server उपलब्ध रखें। Generated run folder में `FLOW_MCP_TASK.md` पूरा sequence देता है:
+Repository को trusted project की तरह ChatGPT desktop/Codex में खोलें और `.codex/config.toml` में configured local `flow_mcp` server (Google Flow MCP server; पुराने दस्तावेज़ इसे `google_flow MCP server` कहते हैं) उपलब्ध रखें। Generated run folder में `FLOW_MCP_TASK.md` पूरा sequence देता है:
 
 1. MCP health check और tools list करें।
 2. Sign-in केवल owner visible browser में करे; password, OTP, cookies या recovery codes कभी share न करे।
 3. एक Flow project खोलकर live UI inspect करें और आज उपलब्ध model चुनें।
-4. Story-driven script को owner से approve कराएँ। Narration segments और visual scenes की संख्या कहानी तय करे; दोनों को stable IDs से जोड़ें। उसी exact script की voice audition या owner-recorded narration लें। गलत उच्चारण, voice/character mismatch या flat delivery हो तो यहीं रुकें; कोई Flow job न बनाएँ।
+4. Story-driven script को owner से approve कराएँ। Narration segments और visual scenes की संख्या कहानी तय करे; दोनों को stable IDs से जोड़ें। उसी exact script की अलग voice audition approval, फिर हर segment की owner-recorded human narration चाहिए। गलत उच्चारण, voice/character mismatch या flat delivery हो तो यहीं रुकें; कोई Flow job न बनाएँ।
 5. हर scene prompt prepare करें। Reference-image binding तभी claim करें जब MCP tool उसे support करे और binding verify हो।
-6. Model, duration, resolution, per-scene cost और total cost itemise करें।
-7. Owner की एक explicit approval exact batch को authorize करती है। Settings या cost बदले तो approval फिर चाहिए।
-8. Approval के बाद ही jobs submit करें; IDs record करें और timeout पर duplicate submit से पहले state inspect करें।
+6. हर exact model, aspect ratio, duration, resolution, output count और visible per-scene cost `flow_cost_approval.json` में itemise करें; total की गणना मिलाएँ और visible settings/costs पर batch fingerprint निकालें।
+7. Owner उसी exact fingerprint और total को review करके approval दर्ज करे; `validate-batch` pass हुए बिना submit न करें। Settings, prompt या cost बदले तो नया run/batch approval चाहिए।
+8. Approval के बाद ही jobs submit करें; returned IDs `flow_job_ledger.json` में दर्ज करें। Timeout/uncertain state पर `mark-uncertain`, फिर live `flow_status` से वही existing job reconcile करें; blind retry या duplicate ID नहीं।
 9. सारे clips उसी run के `flow_clips/scene_XX.mp4` में download करें।
-10. `validate-clips` और `finalize` उसी project Python environment से चलाएँ। ASR/transcript mismatch या outage को pass न मानें; human transcript check माँगें।
+10. `validate-clips` और `finalize` उसी project Python environment से चलाएँ। Finalize exact batch approval, प्रत्येक recorded job का complete status, narration hash/listen approval और media QA दोबारा जाँचता है। ASR/transcript mismatch या outage को pass न मानें; human transcript check माँगें।
 11. Report, QA frames और private review kit inspect करें। Social publishing न करें।
 
 ## Post-production और QA
@@ -37,7 +39,7 @@ Repository को trusted project की तरह ChatGPT desktop/Codex मे�
 - Flow render path verified recording approval के बिना start नहीं होता और AI-video route में TTS fallback निषिद्ध है। File decode पास होना human origin या सही pronunciation का प्रमाण नहीं है।
 - Flow clips 360p पर generate होते हैं। Finalizer पहले source clips को untouched रखकर local-only upscale करता है: Video2X + general `realesrgan-plus` उपलब्ध हो और प्रति scene 120 सेकंड में पूरा हो तो AI pass, उसके बाद exact 720×1280 delivery size; tool absent/slow/fail हो तो FFmpeg Lanczos resize और report में साफ़ `resize_only` status। कोई cloud upload या service credit नहीं। Subtitle/wordmark post-production में 720p पर जोड़े जाते हैं।
 - Owner scene-wise 360p source और 720p derivative को compare करे। Face/hand/prop में fabricated detail, shimmer, ringing या subtitle halo दिखे तो affected scene वापस source से render हो। 720p dimensions detail recovery का प्रमाण नहीं हैं। `upscale_report.json` में source/output hashes, model/engine, fallback reason और service-credit count होता है।
-- Indus Pocket-TTS की synthetic female Inaya voice इस account की rejected default है; उसे अपने-आप न चुनें। किसी अन्य synthetic voice के लिए उसी exact script की audition और owner approval पहले चाहिए।
+- Setup या Flow production में synthetic voice अपने-आप नहीं चुनी जाती। Flow Reel के लिए owner-recorded human audio अनिवार्य है; approved script audition और exact recording-listen approval अलग gates हैं।
 - भावनात्मक कहानी में narrator की उम्र, दृष्टिकोण, gender और delivery पहले तय करें। गलत उच्चारण, beep, dropout, clipped ending या character mismatch release रोकते हैं।
 - हर narration segment की एक approved human recording `narration_recordings/segment_01.wav` से आगे क्रम में रखें। Flow job से पहले Written line, recording और subtitle शब्द-दर-शब्द मिलें।
 - Final render से पहले सभी exact narration-file hashes की अलग owner listen-through approval भी चाहिए; audio बदलने पर पुरानी approval अमान्य है।

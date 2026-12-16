@@ -1,18 +1,27 @@
-# BINA SHOR KE - single local operator entry point
-# One-command first-run and preparation:
-#   powershell -ExecutionPolicy Bypass -File scripts\BSK-Flow.ps1 start
+# Single local entry point for zero-credit Creator Factory preparation and gated finishing.
+# Examples:
+#   .\scripts\BSK-Flow.ps1 doctor
+#   .\scripts\BSK-Flow.ps1 start -ReelId bsk_v4_left_spoon_01
+#   .\scripts\BSK-Flow.ps1 status -RunDir output\google_flow\<run>
 param(
-    [ValidateSet("start", "setup", "prepare", "status", "finalize")]
+    [ValidateSet("start", "setup", "prepare", "status", "validate", "finalize", "doctor", "batch-fingerprint", "validate-batch", "record-job", "mark-uncertain", "resolve-uncertain", "metricool-template", "metricool-import", "descript-validate")]
     [string]$Action = "start",
     [string]$ReelId = "",
-    [string]$RunDir = ""
+    [string]$RunDir = "",
+    [string]$CsvPath = "",
+    [string]$SceneId = "",
+    [string]$JobId = "",
+    [string]$JobStatus = ""
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 $Pipeline = Join-Path $Root "scripts\flow_mcp_pipeline.py"
+$Control = Join-Path $Root "scripts\factory_control.py"
+$Tracking = Join-Path $Root "scripts\flow_batch_tracking.py"
+$Metricool = Join-Path $Root "scripts\metricool_analytics.py"
+$DescriptReview = Join-Path $Root "scripts\descript_transcript_review.py"
 $SetupScript = Join-Path $Root "scripts\setup_flow_mcp_windows.ps1"
-$OutputRoot = Join-Path $Root "output\google_flow"
 
 function Resolve-Python {
     $candidate = Join-Path $Root ".venv\Scripts\python.exe"
@@ -22,32 +31,18 @@ function Resolve-Python {
     return $null
 }
 
-function Import-UserRuntimeEnvironment {
-    foreach ($name in @("BSK_INDUS_TTS_DIR", "BSK_FONT_DIR", "BSK_SUBTITLE_FONT_NAME", "BSK_BRAND_FONT_NAME")) {
-        $current = [Environment]::GetEnvironmentVariable($name, "Process")
-        $saved = [Environment]::GetEnvironmentVariable($name, "User")
-        if (-not $current -and $saved) {
-            [Environment]::SetEnvironmentVariable($name, $saved, "Process")
-        }
-    }
-}
-
-function Invoke-Setup {
-    & $SetupScript
-    if ($LASTEXITCODE -ne 0) { throw "Desktop setup failed. No Flow generation was submitted." }
-    Import-UserRuntimeEnvironment
-}
-
 function Get-SelectedRun {
     if ($RunDir.Trim()) {
-        if (-not (Test-Path $RunDir -PathType Container)) {
+        $resolved = Resolve-Path -LiteralPath $RunDir -ErrorAction SilentlyContinue
+        if (-not $resolved -or -not (Test-Path $resolved.Path -PathType Container)) {
             throw "Requested run folder does not exist: $RunDir"
         }
-        return Get-Item $RunDir
+        return Get-Item $resolved.Path
     }
-    if (-not (Test-Path $OutputRoot)) { return $null }
+    $outputRoot = Join-Path $Root "output\google_flow"
+    if (-not (Test-Path $outputRoot)) { return $null }
     $candidates = @()
-    foreach ($directory in (Get-ChildItem $OutputRoot -Directory)) {
+    foreach ($directory in (Get-ChildItem $outputRoot -Directory)) {
         $manifestPath = Join-Path $directory.FullName "flow_manifest.json"
         if (-not (Test-Path $manifestPath)) { continue }
         try {
@@ -56,125 +51,137 @@ function Get-SelectedRun {
             if ($manifest.created_at_ist) {
                 try { $created = [DateTimeOffset]::Parse([string]$manifest.created_at_ist).UtcDateTime } catch {}
             }
-            $candidates += [PSCustomObject]@{
-                Directory = $directory
-                CreatedAt = $created
-                CreatedOnDisk = $directory.CreationTimeUtc
-            }
-        } catch {
-            Write-Warning "Ignoring unreadable Flow manifest: $manifestPath"
-        }
+            $candidates += [PSCustomObject]@{ Directory = $directory; CreatedAt = $created; CreatedOnDisk = $directory.CreationTimeUtc }
+        } catch { Write-Warning "Ignoring unreadable Flow manifest: $manifestPath" }
     }
     $latest = $candidates | Sort-Object @{ Expression = "CreatedAt"; Descending = $true }, @{ Expression = "CreatedOnDisk"; Descending = $true } | Select-Object -First 1
     if ($latest) { return $latest.Directory }
     return $null
 }
 
-function Invoke-Prepare {
+function Invoke-CheckedPython([string[]]$Arguments, [string]$FailureMessage) {
     $python = Resolve-Python
-    if (-not $python) { throw "Python was not found. Run: .\scripts\BSK-Flow.ps1 setup" }
-    if (-not (Test-Path $Pipeline)) { throw "Flow pipeline script is missing: $Pipeline" }
-    $pipelineArgs = @("export-prompts")
+    if (-not $python) { throw "Python 3.11+ not found. Run: .\scripts\BSK-Flow.ps1 setup" }
+    $result = & $python @Arguments 2>&1
+    $exitCode = $LASTEXITCODE
+    $result | ForEach-Object { Write-Host $_ }
+    if ($exitCode -ne 0) { throw $FailureMessage }
+}
+
+function Invoke-Doctor {
+    Invoke-CheckedPython @($Control, "doctor") "Local prerequisites are missing. Run setup, then doctor again."
+}
+
+function Invoke-SourceValidation {
+    $arguments = @($Control, "validate")
+    if ($ReelId.Trim()) { $arguments += @("--reel-id", $ReelId.Trim()) }
+    Invoke-CheckedPython $arguments "Source manifest has quality or owner-approval blockers; no prompts or jobs were prepared."
+}
+
+function Invoke-Prepare {
+    Invoke-Doctor
+    Invoke-SourceValidation
+    $python = Resolve-Python
+    $pipelineArgs = @($Pipeline, "export-prompts")
     if ($ReelId.Trim()) { $pipelineArgs += @("--reel-id", $ReelId.Trim()) }
-    $pipelineOutput = & $python $Pipeline @pipelineArgs 2>&1
+    $pipelineOutput = & $python @pipelineArgs 2>&1
     $pipelineExitCode = $LASTEXITCODE
     $pipelineOutput | ForEach-Object { Write-Host $_ }
-    if ($pipelineExitCode -ne 0) { throw "Prompt preparation failed." }
+    if ($pipelineExitCode -ne 0) { throw "Prompt/handoff preparation failed. No Flow job was submitted." }
     $runLine = $pipelineOutput | ForEach-Object { "$_" } | Where-Object { $_ -like "RUN_DIR=*" } | Select-Object -Last 1
     if (-not $runLine) { throw "Prompt export did not report its exact run folder." }
     $runPath = $runLine.Substring("RUN_DIR=".Length).Trim()
     if (-not (Test-Path $runPath -PathType Container)) { throw "Prompt export run folder does not exist: $runPath" }
-    $run = Get-Item $runPath
-    Write-Host ""
-    Write-Host "Prepared: $($run.FullName)"
-    Write-Host "Open this repository as a trusted project in ChatGPT desktop/Codex."
-    Write-Host "The local Flow agent task now continues through clip validation, render and private review-kit generation."
-    Write-Host "Only pause: visible Google sign-in and one approval for the exact prepared batch cost."
-    Write-Host "No Facebook/Instagram publishing is enabled."
+    Write-Host "Prepared zero-credit local handoffs: $runPath"
+    Write-Host "Next: review script/voice gates, itemized live Flow cost, and the explicit batch approval file."
+    Write-Host "No generation job, schedule, or social post was submitted."
 }
 
 switch ($Action) {
     "setup" {
-        Invoke-Setup
-        break
+        & $SetupScript
+        if (-not $?) { throw "Desktop setup failed. No Flow job was submitted." }
     }
-    "start" {
-        Import-UserRuntimeEnvironment
-        $python = Resolve-Python
-        $modelDir = $env:BSK_INDUS_TTS_DIR
-        if (-not $modelDir) { $modelDir = Join-Path $env:LOCALAPPDATA "BinaShorKe\models\indus-pocket-tts" }
-        $ready = (
-            $python -and
-            (Test-Path $Pipeline) -and
-            (Test-Path (Join-Path $modelDir "speak.py")) -and
-            (Test-Path (Join-Path $modelDir "voices\inaya.safetensors")) -and
-            (Get-Command node -ErrorAction SilentlyContinue) -and
-            (Get-Command ffmpeg -ErrorAction SilentlyContinue) -and
-            (Get-Command ffprobe -ErrorAction SilentlyContinue) -and
-            (Test-Path (Join-Path $Root ".codex\config.toml"))
-        )
-        if (-not $ready) {
-            Write-Host "Missing local prerequisites detected. Running the one-time desktop setup..."
-            Invoke-Setup
-        }
-        Import-UserRuntimeEnvironment
-        $python = Resolve-Python
-        if (-not $python) { throw "Python environment is still unavailable after setup." }
-        $modelDir = $env:BSK_INDUS_TTS_DIR
-        if (-not $modelDir) { $modelDir = Join-Path $env:LOCALAPPDATA "BinaShorKe\models\indus-pocket-tts" }
-        $env:BSK_INDUS_TTS_DIR = $modelDir
-
-        & $python -m compileall -q (Join-Path $Root "scripts")
-        if ($LASTEXITCODE -ne 0) { throw "Python source preflight failed." }
-
-        $smoke = Join-Path $env:TEMP ("bsk_tts_preflight_" + [guid]::NewGuid().ToString("N") + ".wav")
-        try {
-            & $python (Join-Path $Root "scripts\local_tts_smoke.py") --output $smoke
-            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $smoke)) {
-                throw "Local Hindi TTS preflight failed. No Flow credits were spent."
-            }
-        } finally {
-            Remove-Item $smoke -Force -ErrorAction SilentlyContinue
-        }
-        Invoke-Prepare
-        break
+    "doctor" { Invoke-Doctor }
+    "validate" {
+        if ($RunDir.Trim()) {
+            $run = Get-SelectedRun
+            $python = Resolve-Python
+            if (-not $python) { throw "Python 3.11+ not found. Run setup first." }
+            Invoke-CheckedPython @($Pipeline, "validate-clips", "--run-dir", $run.FullName) "Downloaded scene validation failed."
+        } else { Invoke-SourceValidation }
     }
-    "prepare" {
-        Invoke-Prepare
-        break
-    }
+    "start" { Invoke-Prepare }
+    "prepare" { Invoke-Prepare }
     "status" {
         $python = Resolve-Python
-        if (-not $python) { throw "Python was not found. Run setup first." }
+        if (-not $python) { throw "Python 3.11+ not found. Run setup first." }
+        $arguments = @($Control, "status")
         $run = Get-SelectedRun
-        if (-not $run) { throw "No prepared Flow run exists. Run: .\scripts\BSK-Flow.ps1 start" }
-        $manifest = Get-Content (Join-Path $run.FullName "flow_manifest.json") -Raw | ConvertFrom-Json
-        $clips = Join-Path $run.FullName "flow_clips"
-        $found = 0
-        for ($i = 1; $i -le [int]$manifest.expected_scene_count; $i++) {
-            if (Test-Path (Join-Path $clips ("scene_{0:D2}.mp4" -f $i))) { $found++ }
+        if ($run) { $arguments += @("--run-dir", $run.FullName) }
+        Invoke-CheckedPython $arguments "Could not read local Flow run status."
+        if ($run) {
+            $manifest = Get-Content (Join-Path $run.FullName "flow_manifest.json") -Raw | ConvertFrom-Json
+            $clips = Join-Path $run.FullName "flow_clips"
+            $found = 0
+            for ($i = 1; $i -le [int]$manifest.expected_scene_count; $i++) {
+                if (Test-Path (Join-Path $clips ("scene_{0:D2}.mp4" -f $i))) { $found++ }
+            }
+            Write-Host "Downloaded scene files: $found / $($manifest.expected_scene_count)"
+            if ($found -eq [int]$manifest.expected_scene_count) {
+                Invoke-CheckedPython @($Pipeline, "validate-clips", "--run-dir", $run.FullName) "Downloaded scenes failed clip validation."
+            }
         }
-        Write-Host "Reel: $($manifest.title)"
-        Write-Host "Scenes downloaded: $found / $($manifest.expected_scene_count)"
-        Write-Host "Run folder: $($run.FullName)"
-        if ($found -eq [int]$manifest.expected_scene_count) {
-            & $python $Pipeline validate-clips --run-dir $run.FullName
-            if ($LASTEXITCODE -ne 0) { throw "Downloaded scenes failed validation." }
-            Write-Host "All scenes pass clip validation."
-        }
-        break
+    }
+    "batch-fingerprint" {
+        $run = Get-SelectedRun
+        if (-not $run) { throw "No Flow run selected." }
+        Invoke-CheckedPython @($Tracking, "fingerprint", "--run-dir", $run.FullName) "Could not calculate the itemized batch fingerprint."
+    }
+    "validate-batch" {
+        $run = Get-SelectedRun
+        if (-not $run) { throw "No Flow run selected." }
+        Invoke-CheckedPython @($Tracking, "validate", "--run-dir", $run.FullName) "Exact live settings/cost/owner approval did not pass. Do not submit."
+    }
+    "record-job" {
+        $run = Get-SelectedRun
+        if (-not $run -or -not $SceneId.Trim() -or -not $JobId.Trim() -or -not $JobStatus.Trim()) { throw "record-job requires -RunDir, -SceneId, -JobId and -JobStatus." }
+        Invoke-CheckedPython @($Tracking, "record-job", "--run-dir", $run.FullName, "--scene-id", $SceneId, "--job-id", $JobId, "--status", $JobStatus) "Flow job receipt was not recorded. No remote operation was attempted."
+    }
+    "mark-uncertain" {
+        $run = Get-SelectedRun
+        if (-not $run -or -not $SceneId.Trim()) { throw "mark-uncertain requires -RunDir and -SceneId." }
+        Invoke-CheckedPython @($Tracking, "mark-uncertain", "--run-dir", $run.FullName, "--scene-id", $SceneId) "Could not mark this scene uncertain. Inspect Flow queue manually before any further action."
+    }
+    "resolve-uncertain" {
+        $run = Get-SelectedRun
+        if (-not $run -or -not $SceneId.Trim() -or -not $JobId.Trim() -or -not $JobStatus.Trim()) { throw "resolve-uncertain requires -RunDir, -SceneId, -JobId and -JobStatus for the exact existing Flow job." }
+        Invoke-CheckedPython @($Tracking, "resolve-uncertain", "--run-dir", $run.FullName, "--scene-id", $SceneId, "--job-id", $JobId, "--status", $JobStatus) "Existing Flow job reconciliation failed. Never submit a replacement while uncertain."
+    }
+    "metricool-template" {
+        $python = Resolve-Python
+        if (-not $python) { throw "Python 3.11+ not found. Run setup first." }
+        if (-not $CsvPath.Trim()) { $CsvPath = Join-Path $Root "output\metricool_import_template.csv" }
+        Invoke-CheckedPython @($Metricool, "--template", $CsvPath) "Could not write the empty normalized Metricool CSV template."
+    }
+    "metricool-import" {
+        if (-not $CsvPath.Trim()) { throw "metricool-import requires -CsvPath pointing to an owner-exported normalized CSV." }
+        Invoke-CheckedPython @($Metricool, "--import-csv", $CsvPath) "Metricool CSV import stopped without writing conflicting or invalid data."
+    }
+    "descript-validate" {
+        $run = Get-SelectedRun
+        if (-not $run) { throw "descript-validate requires -RunDir pointing to a prepared run." }
+        Invoke-CheckedPython @($DescriptReview, "--run-dir", $run.FullName) "Descript transcript is missing or differs from the exact script. Audio/listening approval is still a separate gate."
     }
     "finalize" {
         $python = Resolve-Python
-        if (-not $python) { throw "Python was not found. Run setup first." }
+        if (-not $python) { throw "Python 3.11+ not found. Run setup first." }
         $run = Get-SelectedRun
         if (-not $run) { throw "No prepared Flow run exists." }
-        & $python $Pipeline validate-clips --run-dir $run.FullName
-        if ($LASTEXITCODE -ne 0) { throw "Clip validation failed; finalization stopped." }
-        & $python $Pipeline finalize --run-dir $run.FullName
-        if ($LASTEXITCODE -ne 0) { throw "Finalization stopped safely. Check the generated QA reports." }
-        Write-Host ""
-        Write-Host "REVIEW KIT READY (NOT PUBLISHED): $($run.FullName)"
-        break
+        Invoke-CheckedPython @($Tracking, "verify-complete", "--run-dir", $run.FullName) "Batch cost approval or completed-job receipt gate failed; finalization remains blocked."
+        Invoke-CheckedPython @($Pipeline, "validate-clips", "--run-dir", $run.FullName) "Clip validation failed; finalization stopped."
+        $finalArgs = @($Pipeline, "finalize", "--run-dir", $run.FullName)
+        Invoke-CheckedPython $finalArgs "Finalization stopped safely. Check the generated QA reports."
+        Write-Host "PRIVATE REVIEW KIT READY (NOT PUBLISHED): $($run.FullName)"
     }
 }

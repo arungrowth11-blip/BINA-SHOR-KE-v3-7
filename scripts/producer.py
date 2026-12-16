@@ -177,18 +177,76 @@ def require_env() -> None:
 
 def load_history() -> dict[str, Any]:
     defaults = {"generated_count": 0, "topics": [], "asset_ids": [], "performance": [], "one_reel_qualification": None, "created_at": None}
-    if not HISTORY_PATH.exists():
-        return defaults.copy()
+    data = defaults.copy()
+    if HISTORY_PATH.is_file():
+        try:
+            loaded = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data.update(loaded)
+            else:
+                raise json.JSONDecodeError("history root must be an object", "", 0)
+            for key, value in defaults.items():
+                data.setdefault(key, value)
+            if not isinstance(data["performance"], list):
+                data["performance"] = []
+        except (json.JSONDecodeError, OSError):
+            log("WARNING: history.json invalid; using CSV performance data with fresh lightweight history.")
+            data = defaults.copy()
+    _merge_performance_csv_rows(data)
+    return data
+
+
+def _merge_performance_csv_rows(history: dict[str, Any]) -> None:
+    """Make the documented performance CSV the actual analytics input as well as output."""
+    if not PERFORMANCE_PATH.is_file():
+        return
+    int_fields = ("views_24h", "reach", "shares", "saves", "comments", "profile_visits", "new_follows")
+    float_fields = ("average_watch_time_seconds", "completion_rate_percent", "new_follows_per_1000_views")
+    current = history.setdefault("performance", [])
+
+    def key(row: dict[str, Any]) -> tuple[str, str, str, str]:
+        return (
+            str(row.get("observed_at_ist", "")), str(row.get("title", "")),
+            str(row.get("pillar", "")), str(row.get("source", "")),
+        )
+
+    seen = {key(row) for row in current if isinstance(row, dict)}
     try:
-        data = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
-        for key, value in defaults.items():
-            data.setdefault(key, value)
-        if not isinstance(data["performance"], list):
-            data["performance"] = []
-        return data
-    except (json.JSONDecodeError, OSError):
-        log("WARNING: history.json invalid; starting a new lightweight history.")
-        return defaults.copy()
+        with PERFORMANCE_PATH.open("r", encoding="utf-8-sig", newline="") as stream:
+            for raw in csv.DictReader(stream):
+                if not raw.get("observed_at_ist") or not raw.get("title") or not raw.get("pillar"):
+                    continue
+                record: dict[str, Any] = {
+                    "observed_at_ist": raw["observed_at_ist"],
+                    "title": raw["title"],
+                    "pillar": raw["pillar"],
+                    "source": raw.get("source", ""),
+                }
+                try:
+                    for field in int_fields:
+                        value = (raw.get(field) or "").strip()
+                        number = int(value) if value else None
+                        if number is not None and number < 0:
+                            raise ValueError(field)
+                        record[field] = number
+                    for field in float_fields:
+                        value = (raw.get(field) or "").strip()
+                        number = float(value) if value else None
+                        if number is not None and (not math.isfinite(number) or number < 0):
+                            raise ValueError(field)
+                        record[field] = number
+                    if record.get("completion_rate_percent") is not None and record["completion_rate_percent"] > 100:
+                        raise ValueError("completion_rate_percent")
+                except (TypeError, ValueError):
+                    log("WARNING: ignored a malformed analytics row in performance_log.csv; repair the exact source row before relying on it.")
+                    continue
+                record["post_window"] = raw.get("post_window") or "unknown"
+                row_key = key(record)
+                if row_key not in seen:
+                    current.append(record)
+                    seen.add(row_key)
+    except OSError as exc:
+        log(f"WARNING: performance CSV could not be read; analytics feedback is unavailable: {exc}")
 
 
 def save_history(history: dict[str, Any]) -> None:

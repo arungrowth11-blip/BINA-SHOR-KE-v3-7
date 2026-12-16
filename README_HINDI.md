@@ -5,7 +5,7 @@
 ## System की जिम्मेदारियाँ
 - Creative direction, trend research, story, shayari, caption और content calendar: ChatGPT conversation.
 - Video generation: owner का local Windows desktop, visible Chrome/Edge और Google Flow Browser MCP.
-- Post-production: repository Python scripts, local Hindi TTS, FFmpeg, branding, subtitles और technical/motion QA.
+- Post-production: repository Python scripts, owner-recorded human audio, FFmpeg, branding, subtitles और technical/motion QA.
 - Review: private owner review kit; पूरा MP4 फोन पर देखना और audio सुनना जरूरी है.
 - Publishing: Meta Business Suite से Facebook Page **Bina Shor Ke** और Instagram **rudra_20172012** पर owner-approved share.
 - Growth: वास्तविक platform insights `data/performance_log.csv` में दर्ज करें.
@@ -18,7 +18,7 @@ Repository root में PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 start
 ```
 
-यह local dependencies जाँचता है, जरूरत पर setup करता है, local Hindi voice का WAV smoke test करता है, Python scripts compile करता है और story prompts export करता है। यह Google में login नहीं करता और Flow credits खर्च नहीं करता।
+पहले `doctor` और `validate` चलाएँ। `start` केवल local readiness और manifest gates पास होने पर prompts तथा handoffs export करता है। यह setup/install, TTS, Flow generation, scheduling या publishing नहीं चलाता। Missing dependencies हों तो `setup` अलग से चलाएँ; setup कोई TTS model download नहीं करता।
 
 Google Flow story source: `data/flow_story_manifest.json`.
 
@@ -29,10 +29,10 @@ Google Flow story source: `data/flow_story_manifest.json`.
 1. Repository को trusted project की तरह ChatGPT desktop/Codex में खोलें; local `google_flow` MCP server उपलब्ध होना चाहिए.
 2. नई run folder में बना `FLOW_MCP_TASK.md` पढ़ें.
 3. Google sign-in visible browser में खुद करें; password, OTP, recovery code या cookies share न करें.
-4. सभी scene prompts तैयार करें; live model, resolution, duration और exact credit total जाँचें.
-5. सिर्फ उसी पूरी itemised batch की एक स्पष्ट approval के बाद submit करें. Cost/settings बदलें तो approval दोबारा चाहिए.
-6. सारे clips उसी run folder में डाउनलोड करें; पुरानी attempt के clips reuse न करें.
-7. `status` और `finalize` चलाएँ; QA report और private review kit देखें.
+4. Run के `flow_cost_approval.json` में live model, resolution, duration और हर scene की exact cost लिखें; fingerprint और total जाँचें.
+5. सिर्फ उसी पूरी itemised batch की owner approval के बाद submit करें. हर returned job ID `flow_job_ledger.json` में दर्ज करें; uncertain job पर पहले `flow_status` देखें, retry न करें.
+6. Human recordings और exact hash-bound listen-through approval दें; सारे clips उसी run folder में डाउनलोड करें.
+7. `status`, `validate` और `finalize` exact run folder पर चलाएँ; QA report और private review kit देखें.
 8. पूरी Reel फोन पर चलाएँ और पूरी narration/music सुनें. QA defect हो तो publish न करें.
 
 ```powershell
@@ -57,7 +57,7 @@ powershell -ExecutionPolicy Bypass -File scripts/BSK-Flow.ps1 finalize -RunDir "
 - Telegram feedback sync manual-only है.
 - GitHub Actions quality-gates code changes पर offline tests चलाता है; यह video generate नहीं करता.
 - पुराने Wan2.2/Kaggle workflows केवल manual legacy recovery हैं.
-- Google Flow credits खर्च होने से पहले exact live cost पर owner approval जरूरी है.
+- Google Flow credits खर्च होने से पहले exact live cost पर owner approval जरूरी है. Local job ledger duplicate/retry रोकता है, remote job खुद submit/poll नहीं करता.
 - कोई paid API fallback या automatic weekly GPU launch नहीं.
 
 ## Reel complete कब मानी जाएगी?
