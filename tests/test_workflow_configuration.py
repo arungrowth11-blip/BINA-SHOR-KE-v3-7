@@ -18,11 +18,11 @@ class WorkflowConfigTests(unittest.TestCase):
         self.assertFalse((ROOT / 'data' / 'launch_laddu_reel.json').exists())
 
     def test_google_flow_is_primary_local_mcp_route(self):
-        config = (ROOT / '.codex' / 'config.toml').read_text(encoding='utf-8')
         readme = (ROOT / 'README.md').read_text(encoding='utf-8')
         instructions = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
-        self.assertIn('google-flow-browser-mcp', config)
+        migration = (ROOT / 'docs' / 'FLOW_MCP_MIGRATION_HINDI.md').read_text(encoding='utf-8')
         self.assertIn('Google Flow Browser MCP is the **primary', readme)
+        self.assertIn('google_flow MCP server', migration)
         self.assertIn('flow_submit_generation', instructions)
         self.assertIn('No paid API fallback', instructions)
         self.assertIn('Facebook/Instagram publishing', instructions)
@@ -152,3 +152,4 @@ class WorkflowConfigTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
+

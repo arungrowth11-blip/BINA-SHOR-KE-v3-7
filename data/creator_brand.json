@@ -15,10 +15,7 @@
   "cadence": {
     "main_reels_per_week": 2,
     "optional_experimental_reels_per_week": 1,
-    "typical_story_duration_seconds": [
-      30,
-      45
-    ],
+    "story_duration_policy": "story_driven_from_narration_action_pauses_and_ending",
     "timezone": "Asia/Kolkata"
   },
   "editorial_mix_percent": {
@@ -30,10 +27,29 @@
     "primary_route": "Google Flow Browser MCP",
     "default_style": "expressive cinematic stylised-realistic 3D animation",
     "aspect_ratio": "9:16",
+    "output_resolution": "360p",
     "visible_motion_required": true,
     "character_continuity_required": true,
     "wordmark": "BINA SHOR KE",
     "wordmark_stage": "post-production"
+  },
+  "local_video_upscale": {
+    "enabled": true,
+    "source_generation_resolution": "360p",
+    "delivery_resolution": "720p",
+    "preferred_engine": "Video2X Real-ESRGAN (realesrgan-plus)",
+    "model": "realesrgan-plus",
+    "preferred_processing": "local_only",
+    "ai_scale_factor": 4,
+    "ai_timeout_seconds_per_scene": 120,
+    "final_scale_method": "Lanczos downsample to 720x1280",
+    "free_of_service_credits": true,
+    "remote_processing_allowed": false,
+    "overwrite_source_media": false,
+    "fallback_engine": "FFmpeg Lanczos resize",
+    "fallback_must_be_labelled_resize_only": true,
+    "native_detail_recovery_claim_allowed": false,
+    "visual_artifact_review_required": true
   },
   "audio_policy": {
     "subtitle_every_spoken_narration_line": true,
@@ -41,7 +57,66 @@
     "use_licensed_platform_music_where_available": true,
     "never_rip_audio": true,
     "never_claim_embedded_audio_without_file_verification": true,
-    "paid_fallback_allowed": false
+    "paid_fallback_allowed": false,
+    "human_recorded_narration_preferred_for_emotional_fiction": true,
+    "human_recorded_narration_required_for_flow_reels": true,
+    "synthetic_voice_requires_exact_script_audition_and_owner_approval": true,
+    "approve_voice_audition_before_flow_generation": true,
+    "asr_failure_is_pending_not_pass": true,
+    "wrong_word_beep_dropout_or_voice_mismatch_blocks_release": true
+  },
+  "story_quality_gate": {
+    "adaptive_narration_and_visual_structure_required": true,
+    "narration_segments_and_visual_scenes_are_separate": true,
+    "explicit_reciprocal_scene_segment_mapping_required": true,
+    "natural_spoken_language_required": true,
+    "subtitle_matches_complete_spoken_line": true,
+    "owner_approves_script_and_voice_before_credit_spend": true,
+    "earned_decision_and_payoff_required": true,
+    "never_claim_virality": true
+  },
+  "factory_delivery_standard": {
+    "version": "premium_fail_closed_v1",
+    "applies_to": [
+      "reels",
+      "short_videos",
+      "carousels",
+      "covers",
+      "captions",
+      "review_packages"
+    ],
+    "editorial_review": {
+      "minimum_average_score": 4.5,
+      "minimum_dimension_score": 4,
+      "minimum_platform_safety_score": 4.5,
+      "maximum_targeted_revision_passes": 1
+    },
+    "reels": {
+      "adaptive_story_structure_required": true,
+      "minimum_narration_segments": 1,
+      "minimum_visual_scenes": 1,
+      "duration_source": "measured_narration_plus_scene_action_pauses_and_ending",
+      "human_narration_required": true,
+      "human_recording_owner_approval_required": true,
+      "subtitle_must_match_spoken_line": true,
+      "generation_resolution": "360p"
+    },
+    "carousels": {
+      "slide_count": 5,
+      "slide_progression_required": true,
+      "mobile_readability_required": true,
+      "unsupported_factual_claims_block_release": true
+    },
+    "release": {
+      "all_expected_media_required": true,
+      "full_decode_required": true,
+      "motion_and_visual_review_required": true,
+      "full_phone_playback_required": true,
+      "owner_publish_approval_required": true,
+      "automated_qa_outage_is_pending": true,
+      "known_defect_blocks_delivery": true,
+      "automatic_retake_after_credit_spend": false
+    }
   },
   "publishing": {
     "facebook_page": "Bina Shor Ke",

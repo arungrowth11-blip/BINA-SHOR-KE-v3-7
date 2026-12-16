@@ -50,9 +50,6 @@ if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or -not (Get-Comman
     throw "FFmpeg/FFprobe were not found after installation. Restart PowerShell and rerun."
 }
 
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    Install-WingetPackage "Git.Git" "Git for the pinned local TTS runtime"
-}
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
     throw "Python 3.11+ is required. Install Python, then rerun this script."
 }
@@ -71,28 +68,6 @@ if (-not (Test-Path $venvPython)) {
 if ($LASTEXITCODE -ne 0) { throw "Could not update pip inside .venv." }
 & $venvPython -m pip install --disable-pip-version-check -r requirements.txt
 if ($LASTEXITCODE -ne 0) { throw "Core BSK Python requirements failed to install." }
-& $venvPython -m pip install --disable-pip-version-check -r requirements-asr.txt
-if ($LASTEXITCODE -ne 0) { throw "CPU Hindi ASR requirements failed to install." }
-
-# Pinned, local, CPU-only Hindi/Hinglish voice. No per-request API or GPU is used.
-Write-Host "Installing CPU-only PyTorch and pinned Pocket-TTS runtime..."
-& $venvPython -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
-if ($LASTEXITCODE -ne 0) { throw "CPU-only PyTorch installation failed." }
-& $venvPython -m pip install --disable-pip-version-check "pocket-tts @ git+https://github.com/kyutai-labs/pocket-tts@0c2db3b" huggingface_hub
-if ($LASTEXITCODE -ne 0) { throw "Pinned Pocket-TTS runtime installation failed." }
-
-$modelDir = Join-Path $env:LOCALAPPDATA "BinaShorKe\models\indus-pocket-tts"
-New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
-$hf = Join-Path $Root ".venv\Scripts\hf.exe"
-if (-not (Test-Path $hf)) { throw "Hugging Face CLI was not installed into .venv." }
-if (-not (Test-Path (Join-Path $modelDir "speak.py"))) {
-    Write-Host "Downloading the public Hindi voice model (one-time download)..."
-    & $hf download Indus-Labs/indus-pocket-tts --local-dir $modelDir
-    if ($LASTEXITCODE -ne 0) { throw "Could not download the Hindi voice model. No video was submitted." }
-}
-if (-not (Test-Path (Join-Path $modelDir "speak.py")) -or -not (Test-Path (Join-Path $modelDir "voices\inaya.safetensors"))) {
-    throw "Hindi voice model files are incomplete at $modelDir."
-}
 
 $x86ProgramFiles = [Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
 $browserCandidates = @(
@@ -115,30 +90,20 @@ if (-not (Test-Path $fontDir)) { throw "Windows font directory was not found: $f
 [Environment]::SetEnvironmentVariable("BSK_FONT_DIR", $fontDir, "User")
 [Environment]::SetEnvironmentVariable("BSK_SUBTITLE_FONT_NAME", "Nirmala UI", "User")
 [Environment]::SetEnvironmentVariable("BSK_BRAND_FONT_NAME", "Arial", "User")
-[Environment]::SetEnvironmentVariable("BSK_INDUS_TTS_DIR", $modelDir, "User")
 $env:BSK_FONT_DIR = $fontDir
 $env:BSK_SUBTITLE_FONT_NAME = "Nirmala UI"
 $env:BSK_BRAND_FONT_NAME = "Arial"
-$env:BSK_INDUS_TTS_DIR = $modelDir
 
 if (-not (Test-Path ".codex\config.toml")) {
     throw "Project MCP configuration .codex\config.toml is missing. Open the repository root."
 }
-
-# Smoke-test the exact local voice and WAV format before asking Flow for any credits.
-$smoke = Join-Path $env:TEMP "bsk_indus_tts_smoke.wav"
-& $venvPython (Join-Path $Root "scripts\local_tts_smoke.py") --output $smoke
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path $smoke)) {
-    throw "Hindi TTS smoke test failed. No Flow credits were spent."
-}
-Remove-Item $smoke -Force -ErrorAction SilentlyContinue
 
 Write-Host ""
 Write-Host "BINA SHOR KE desktop prerequisites are ready."
 Write-Host "Node.js: $nodeVersion | Python: $pythonVersion"
 Write-Host "Browser: $browser"
 Write-Host "FFmpeg: $((Get-Command ffmpeg).Source) | FFprobe: $((Get-Command ffprobe).Source)"
-Write-Host "Local Hindi TTS: $modelDir (Inaya female voice, CPU)"
+Write-Host "Narration: owner-recorded human audio is required; no TTS model was installed."
 Write-Host "Project MCP config: .codex\config.toml"
 Write-Host ""
 Write-Host "NEXT: Open this repository as a trusted project in ChatGPT desktop/Codex and start the Google Flow MCP server."
